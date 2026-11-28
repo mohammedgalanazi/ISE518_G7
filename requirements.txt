@@ -1,0 +1,10 @@
+# ISE 518 Group 7. Only needed for a local run: Google Colab already has all of these preinstalled.
+# Python 3.11 or 3.12 is recommended for TensorFlow.
+numpy
+pandas
+matplotlib
+seaborn
+scikit-learn
+tensorflow
+jupyter
+ipykernel

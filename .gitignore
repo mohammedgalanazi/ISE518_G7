@@ -1,0 +1,22 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# OS
+.DS_Store
+
+# Downloaded data, caches and trained models (everything is rebuilt from the public URLs)
+data/
+dashboard/cache/
+dashboard/artifacts/
+*.h5
+*.keras
+*.joblib
+
+# LaTeX build files
+*.aux
+*.log
+*.out

@@ -1,0 +1,227 @@
+%% ===========================================================================
+%% ISE 518 (Data Analytics for Reliability and Maintenance), KFUPM
+%% Assignment 2, Group 7
+%% Predictive Maintenance for Aircraft Engines (NASA C-MAPSS)
+%% Authors: Mohammed Alanazi (G202613400), Fahad Rajhi (G202613320)
+%%
+%% Single-file version: the bibliography is embedded below with filecontents,
+%% so this file compiles on its own in Overleaf or OpenAI Prism
+%% (pdfLaTeX + BibTeX). Compile twice if citations show as [?].
+%% ===========================================================================
+\begin{filecontents*}[overwrite]{refs.bib}
+@inproceedings{saxena2008,
+  author    = {A. Saxena and K. Goebel and D. Simon and N. Eklund},
+  title     = {Damage propagation modeling for aircraft engine run-to-failure simulation},
+  booktitle = {Proc. 1st Int. Conf. Prognostics Health Manage. (PHM08)},
+  address   = {Denver, CO, USA},
+  month     = oct,
+  year      = {2008},
+  pages     = {1--9},
+  doi       = {10.1109/PHM.2008.4711414}
+}
+@misc{nasa2008,
+  author       = {{NASA}},
+  title        = {{CMAPSS} Jet Engine Simulated Data},
+  howpublished = {data.nasa.gov},
+  year         = {2008}
+}
+@misc{ow2026,
+  author       = {{Oliver Wyman}},
+  title        = {Global Fleet and {MRO} Market Forecast 2026-2036},
+  howpublished = {Oliver Wyman Insights},
+  month        = feb,
+  year         = {2026},
+  url          = {https://www.oliverwyman.com/our-expertise/insights/2026/feb/global-fleet-and-mro-market-forecast-2026-2036.html}
+}
+@misc{avweek2026,
+  author       = {{Aviation Week Network}},
+  title        = {Early 2026 outlook shows {MRO} market momentum increasing},
+  howpublished = {Aviation Week},
+  month        = feb,
+  year         = {2026},
+  url          = {https://aviationweek.com/mro/supply-chain/early-2026-outlook-shows-mro-market-momentum-increasing}
+}
+@misc{flying2025,
+  author       = {{FLYING Magazine}},
+  title        = {{AOG}: When an airplane, or we, can't fly},
+  howpublished = {FLYING Magazine},
+  month        = apr,
+  year         = {2025},
+  url          = {https://www.flyingmag.com/aog-when-an-airplane-or-we-cant-fly/}
+}
+@techreport{ntsb2019,
+  author      = {{National Transportation Safety Board}},
+  title       = {Left Engine Failure and Subsequent Depressurization, {Southwest Airlines} Flight 1380},
+  institution = {NTSB},
+  address     = {Washington, DC, USA},
+  type        = {Aircraft Accident Report},
+  number      = {NTSB/AAR-19/03},
+  year        = {2019}
+}
+@inproceedings{zheng2017,
+  author    = {S. Zheng and K. Ristovski and A. Farahat and C. Gupta},
+  title     = {Long short-term memory network for remaining useful life estimation},
+  booktitle = {Proc. IEEE Int. Conf. Prognostics Health Manage. (ICPHM)},
+  address   = {Dallas, TX, USA},
+  year      = {2017},
+  pages     = {88--95}
+}
+@misc{khamis2026,
+  author       = {A. Khamis},
+  title        = {Reliability and maintenance engineering: condition monitoring and the {P-F} interval},
+  howpublished = {ISE 518 lecture slides, KFUPM},
+  year         = {2026}
+}
+@misc{ise518repo,
+  author       = {A. Khamis},
+  title        = {{ISE 518} course datasets (nasa\_rul.csv)},
+  howpublished = {GitHub},
+  year         = {2026},
+  url          = {https://github.com/Dr-AlaaKhamis/ISE518/tree/main/datasets}
+}
+\end{filecontents*}
+
+\documentclass[conference,a4paper]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+%% Slightly tighter spacing so the report fits on two pages
+\setlength{\abovedisplayskip}{4pt}
+\setlength{\belowdisplayskip}{4pt}
+\setlength{\abovedisplayshortskip}{2pt}
+\setlength{\belowdisplayshortskip}{2pt}
+
+\begin{document}
+
+\title{\Large Predictive Maintenance for Aircraft Engines:\\
+Remaining Useful Life Prediction from Multivariate Sensor Data}
+
+\author{\IEEEauthorblockN{Mohammed Alanazi (G202613400) \qquad Fahad Rajhi (G202613320)}
+\IEEEauthorblockA{ISE 518: Data Analytics for Reliability and Maintenance \,$\cdot$\, Assignment 2 \,$\cdot$\, Group 7\\
+King Fahd University of Petroleum and Minerals (KFUPM), Dhahran, Saudi Arabia}}
+
+\IEEEaftertitletext{\vspace{-1.1\baselineskip}}
+\maketitle
+
+%% The P-diagram spans both columns; defining it here places it at the top of page 2.
+\begin{figure*}[!t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw, rounded corners=2pt, align=left, inner sep=3pt, line width=0.5pt},
+  arr/.style={-{Latex[length=2.2mm]}, line width=0.8pt}
+]
+\node[box, fill=blue!7, text width=2.8cm, align=center, minimum height=1.9cm] (sys)
+  {\textbf{RUL prognostic system}\\[2pt] preprocessing $+$\\ LSTM regressor $f_{\boldsymbol{\theta}}$\\[1pt] (baseline: RF or LR)};
+\node[box, fill=green!7, text width=5.6cm, left=0.7cm of sys] (sig)
+  {\textbf{Signal factors (inputs)}\\
+   $\bullet$ 21 sensors per cycle: temperatures (T24, T30, T50), pressures (P30, Ps30), shaft speeds (Nf, Nc), fuel-flow ratio, bypass ratio, bleed enthalpy, coolant bleeds\\
+   $\bullet$ 3 operating settings: altitude, Mach, TRA};
+\node[box, fill=orange!9, text width=6.4cm, right=0.7cm of sys] (resp)
+  {\textbf{Intended response}\\
+   $\bullet$ RUL estimate $\hat{y}_{i,t}$ (cycles) close to the true RUL, triggering maintenance when $\hat{y}_{i,t}\le\tau$\\
+   $\bullet$ low RMSE, MAE and PHM08 score; high $R^2$\\[1pt]
+   \textbf{Error states:} late prediction ($\hat{y}>y$, failure risk); early prediction ($\hat{y}<y$, wasted life); unstable estimates (false alarms)};
+\node[fit=(sig)(sys)(resp), inner sep=0pt] (row) {};
+\node[box, fill=red!6, text width=17.0cm, above=0.3cm of row] (noise)
+  {\textbf{Noise factors (uncontrollable):} sensor noise; unknown initial wear and manufacturing variation; random degradation rate and fault onset; changing flight conditions (six regimes in FD002/FD004); unknown fault mode (HPC or fan); random truncation of test histories; simulation-to-reality gap (sensor drift, missing data).};
+\node[box, fill=gray!12, text width=17.0cm, below=0.3cm of row] (ctrl)
+  {\textbf{Control factors (design choices):} feature selection; normalization (global or regime-wise); window length $L$; RUL cap $R_{\max}$; model type (LSTM, RF or LR); LSTM depth (1 or 2 layers), units, dropout; learning rate, epochs, batch size; loss function (MSE or asymmetric).};
+\draw[arr] (sig.east |- sys.west) -- (sys.west);
+\draw[arr] (sys.east) -- (resp.west |- sys.east);
+\draw[arr] (noise.south -| sys.north) -- (sys.north);
+\draw[arr] (ctrl.north -| sys.south) -- (sys.south);
+\end{tikzpicture}
+\caption{P-diagram of the aircraft engine RUL prediction problem.}
+\label{fig:pdiagram}
+\end{figure*}
+
+%% ===========================================================================
+\section{Problem Characterization}
+%% ===========================================================================
+
+\subsection{Problem Definition and Scope}
+As turbofan engines operate, their rotating modules gradually lose flow capacity and efficiency. The problem is to estimate, at any cycle, an engine's \emph{remaining useful life} (RUL), i.e., the number of flight cycles it can still complete before failure, from the multivariate time series of sensor readings and operating settings recorded up to that cycle. The scope is a fleet of same-type engines with different, unknown initial wear that degrade under one or two fault modes (high-pressure compressor (HPC) and fan), as in the NASA C-MAPSS benchmark~\cite{saxena2008}. The objectives are (i) accurate RUL estimates that avoid late (optimistic) predictions and (ii) maintenance actions scheduled inside the P-F interval, after degradation becomes detectable but before functional failure~\cite{khamis2026}. A long short-term memory (LSTM) network is the primary approach~\cite{zheng2017}, with random forest or linear regression as the comparative baseline.
+
+\subsection{Importance and Scope of Impact}
+Engines dominate aviation maintenance cost. Global maintenance, repair and overhaul (MRO) demand reached USD 136 billion in 2025~\cite{ow2026}, and engines are projected to take 53\% of the USD 139 billion commercial aftermarket in 2026, up from 46\% in 2024~\cite{avweek2026}. Supply-chain constraints added about USD 3.1 billion to airline maintenance costs in 2025~\cite{avweek2026}, so knowing \emph{when} an engine must come off wing lets planners secure parts, shop slots and spare engines early. An unanticipated failure grounds the aircraft (aircraft on ground, AOG), and Boeing estimates that one AOG hour costs an airline USD 10,000 to 20,000, and up to USD 100,000 in some cases~\cite{flying2025}. The safety stakes are equally high: in the 2018 Southwest Flight 1380 accident, a low-cycle fatigue crack in a fan blade, likely initiated before the blade set's last overhaul, went undetected until the blade separated in flight, and the resulting damage caused a passenger fatality~\cite{ntsb2019}. Fixed-interval maintenance either wastes useful life or accepts in-service failure risk; accurate RUL prediction enables predictive maintenance that reduces unplanned downtime, cost and risk.
+
+\subsection{Challenging Aspects}
+\begin{itemize}
+\item \textbf{Latent health, weak labels:} health is never measured and the onset of degradation is unknown, so a capped RUL label must be assumed~\cite{zheng2017}.
+\item \textbf{Noisy, redundant sensors:} 21 noise-contaminated channels per cycle, of which seven are constant or nearly constant in FD001.
+\item \textbf{Operating-condition masking:} in FD002 and FD004, six flight regimes (altitude, Mach, throttle resolver angle (TRA)) shift sensor levels more than degradation does~\cite{saxena2008}.
+\item \textbf{Variability and truncation:} two fault modes in FD003 and FD004, training lives from 128 to 362 cycles in FD001 alone, and test records that end at a random point, some after only 19 cycles.
+\item \textbf{Asymmetric cost, small data:} late predictions risk failure while early ones waste life, and only 100 to 260 run-to-failure engines exist per subset, so deep models may overfit.
+\end{itemize}
+
+%% ===========================================================================
+\section{Problem Formulation and Modeling}
+%% ===========================================================================
+
+\subsection{Mathematical Formulation}
+Consider a fleet of $N$ same-type engines. For engine $i$ at cycle $t=1,\dots,T_i$, the observation is $\mathbf{x}_{i,t}=[\mathbf{o}_{i,t}^{\top},\mathbf{s}_{i,t}^{\top}]^{\top}\in\mathbb{R}^{24}$, where $\mathbf{o}_{i,t}\in\mathbb{R}^{3}$ holds the operating settings (altitude, Mach number, TRA) and $\mathbf{s}_{i,t}\in\mathbb{R}^{21}$ the sensor readings. In C-MAPSS, the efficiency and flow health of each degrading module follow the exponential law~\cite{saxena2008}
+\begin{equation}
+h_i(t)=1-d_i-\exp\!\big(a_i\,t^{\,b_i}\big),
+\end{equation}
+where $d_i$ is the unknown initial wear and $a_i,b_i$ are random degradation parameters. The overall health index $H_i(t)$ is the minimum of the fan, HPC, HPT and EGT operability margins, the failure time is $T_i=\min\{t: H_i(t)\le 0\}$, and the sensors are a noisy nonlinear response $\mathbf{s}_{i,t}=g(\mathbf{o}_{i,t},\boldsymbol{\eta}_i(t))+\boldsymbol{\varepsilon}_{i,t}$, with $\boldsymbol{\eta}_i(t)$ the module health parameters and $\boldsymbol{\varepsilon}_{i,t}$ sensor noise. The true RUL is $r_{i,t}=T_i-t$; since degradation is negligible early in life, the training target is the piecewise-linear (capped) RUL~\cite{zheng2017}
+\begin{equation}
+y_{i,t}=\min\big(T_i-t,\;R_{\max}\big),\qquad R_{\max}\approx 125~\text{cycles}.
+\end{equation}
+Let $\tilde{\mathbf{x}}_{i,t}\in\mathbb{R}^{p}$ be the selected, normalized features ($p=14$ sensors for FD001; regime-wise normalization for FD002 and FD004) and $\mathbf{X}_{i,t}=[\tilde{\mathbf{x}}_{i,t-L+1},\dots,\tilde{\mathbf{x}}_{i,t}]\in\mathbb{R}^{L\times p}$ a sliding window of length $L$. The model $f_{\boldsymbol{\theta}}:\mathbb{R}^{L\times p}\rightarrow\mathbb{R}_{\ge 0}$ (LSTM, or random forest and linear regression on window features) is trained by
+\begin{equation}
+\boldsymbol{\theta}^{*}=\arg\min_{\boldsymbol{\theta}}\;\frac{1}{M}\sum_{(i,t)}\big(y_{i,t}-f_{\boldsymbol{\theta}}(\mathbf{X}_{i,t})\big)^{2}+\lambda\lVert\boldsymbol{\theta}\rVert_2^{2}
+\end{equation}
+over $M$ training windows, splitting whole engines (not windows) between training and validation to avoid leakage. For each of the $n$ test engines, the prediction $\hat{y}_j$ at its last observed cycle gives the error $\delta_j=\hat{y}_j-y_j$, evaluated with RMSE, MAE, $R^2$ and the asymmetric PHM08 score
+\begin{equation}
+S=\sum_{j=1}^{n}\begin{cases}\exp(-\delta_j/13)-1, & \delta_j<0,\\[1pt] \exp(\delta_j/10)-1, & \delta_j\ge 0,\end{cases}
+\end{equation}
+which penalizes late predictions more than early ones~\cite{saxena2008}. Finally, the estimate drives the maintenance decision: engine $i$ is scheduled for removal at the first cycle with $\hat{y}_{i,t}\le\tau$, where $\tau$ is the lead time for parts, labor and a shop slot.
+
+\subsection{P-Diagram}
+Fig.~\ref{fig:pdiagram} gives the P-diagram: sensor and operating data are the \emph{signal factors}, an accurate RUL estimate is the \emph{intended response}, and modeling choices and uncontrollable variation are the \emph{control} and \emph{noise factors}.
+
+%% ===========================================================================
+\section{Dataset}
+%% ===========================================================================
+\textbf{Data source category:} \emph{publicly available source} (not collected by the group and not provided by an employer).
+
+The project uses the NASA Turbofan Engine Degradation Simulation dataset (C-MAPSS)~\cite{saxena2008,nasa2008}, released by the NASA Ames Prognostics Center of Excellence (PCoE) for the PHM08 challenge. It was generated with C-MAPSS, a MATLAB/Simulink model of a 90,000~lb thrust-class turbofan, by imposing exponential flow and efficiency losses on its modules until the health index reached zero~\cite{saxena2008}. Each row is one operational cycle with 26 columns: engine ID, cycle number, three operating settings and 21 sensor readings. Training trajectories run to failure, whereas test trajectories stop earlier and a separate file gives the true RUL at the last cycle of each test engine. Table~\ref{tab:data} summarizes the subsets.
+
+\begin{table}[!t]
+\centering
+\caption{C-MAPSS subsets (counts computed from the data files)}
+\label{tab:data}
+\footnotesize
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}lcccrc@{}}
+\toprule
+Subset & Train/test & Operating & Fault & Train & Train life \\
+       & engines    & conditions & modes & rows & (cycles) \\
+\midrule
+FD001 & 100/100 & 1 & HPC       & 20,631 & 128 to 362 \\
+FD002 & 260/259 & 6 & HPC       & 53,759 & 128 to 378 \\
+FD003 & 100/100 & 1 & HPC, fan  & 24,720 & 145 to 525 \\
+FD004 & 249/248$^{*}$ & 6 & HPC, fan & 61,249 & 128 to 543 \\
+\bottomrule
+\end{tabular}\\[2pt]
+\parbox{\columnwidth}{\scriptsize $^{*}$The official readme lists 248/249; the files contain 249 training and 248 test engines.}
+\end{table}
+
+{\raggedright\indent\textbf{Links, citation and terms of use.} The data are freely downloadable from the NASA Open Data Portal (primary), {\small\url{https://data.nasa.gov/dataset/cmapss-jet-engine-simulated-data}}; the original NASA PCoE repository, {\small\url{https://ti.arc.nasa.gov/tech/dash/groups/pcoe/prognostic-data-repository/}}; and a Kaggle mirror (backup), {\small\url{https://www.kaggle.com/datasets/behrad3d/nasa-cmaps}}. The portal lists no additional license terms, and the dataset readme asks users to cite~\cite{saxena2008}. No proprietary or employer data are involved, so no confidentiality restrictions apply.\par}
+
+\textbf{Planned use.} For reproducibility, the notebook will load FD001 directly from the course file \texttt{nasa\_rul.csv}~\cite{ise518repo} (20,631 rows; 26 original columns plus RUL; no missing or duplicate rows) and the other subsets from the NASA archive. FD001 is the primary benchmark; FD002 to FD004 will test robustness to multiple regimes and fault modes.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}

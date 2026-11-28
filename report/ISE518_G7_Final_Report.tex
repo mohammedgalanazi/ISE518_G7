@@ -1,0 +1,401 @@
+%% ===========================================================================
+%% ISE 518 (Data Analytics for Reliability and Maintenance), KFUPM, Fall 2026
+%% Final project report, Group 7
+%% Predictive Maintenance for Aircraft Engines (NASA C-MAPSS FD001)
+%%
+%% Companion to the course deliverable notebook/ISE518_G7_RUL_Prediction.ipynb.
+%% Every number in this report is taken from the executed notebook (FAST_MODE run).
+%% Compiles with pdfLaTeX (Overleaf) or tectonic; figures are in figures/.
+%% ===========================================================================
+\documentclass[conference,a4paper]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit}
+\usepackage{url}
+\usepackage{array}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{figures/}}
+
+\newcommand{\figw}{\columnwidth}
+
+\begin{document}
+
+\title{\Large Predictive Maintenance for Aircraft Engines:\\
+Remaining Useful Life Prediction from Multivariate Sensor Data\\[2pt]
+\normalsize Final Project Report}
+
+\author{\IEEEauthorblockN{Mohammed Alanazi (G202613400) \qquad Fahad Rajhi (G202613320)}
+\IEEEauthorblockA{ISE 518: Data Analytics for Reliability and Maintenance \,$\cdot$\, Group 7 \,$\cdot$\, Instructor: Dr.\ Alaa Khamis\\
+King Fahd University of Petroleum and Minerals (KFUPM), Dhahran, Saudi Arabia \,$\cdot$\, Fall 2026}}
+
+\maketitle
+
+\begin{abstract}
+We predict the remaining useful life (RUL) of turbofan engines from their multivariate sensor histories on the NASA C-MAPSS FD001 benchmark and turn the predictions into maintenance decisions. The primary model is a one-layer long short-term memory (LSTM) network trained on sliding windows of 14 informative sensors with a capped RUL target; Random Forest and Linear Regression on 56 engineered window statistics serve as comparative baselines. On the 100 official test engines the LSTM and the Random Forest are equally accurate overall (RMSE 13.9 and 13.6 cycles, within seed variation) and both beat Linear Regression (16.1), but the LSTM is nearly twice as accurate close to failure (MAE 2.0 against 3.6 cycles for true RUL up to 25). A threshold removal rule with a 20-cycle lead time and a safety margin estimated from validation errors produced no late or missed alarms on the test engines for any model, and the LSTM gave up the least useful life per removal (9.9 cycles against 14.0 and 18.1). We also report training cost, permutation-based interpretability, a poor-case analysis, a streaming health-monitoring simulation and an interactive web dashboard built on the same models.
+\end{abstract}
+
+\begin{IEEEkeywords}
+remaining useful life, predictive maintenance, LSTM, random forest, C-MAPSS, PHM08 score, maintenance threshold
+\end{IEEEkeywords}
+
+%% ===========================================================================
+\section{Introduction}
+%% ===========================================================================
+As turbofan engines operate, their rotating modules gradually lose flow capacity and efficiency until a module can no longer meet its operability margin. The problem addressed in this project is to estimate, at any cycle, an engine's \emph{remaining useful life} (RUL), the number of flight cycles it can still complete before failure, from the multivariate time series of sensor readings recorded up to that cycle, and to use the estimate to schedule removals inside the P-F interval, after degradation becomes detectable but before functional failure~\cite{khamis2026}.
+
+The problem matters because engines dominate aviation maintenance cost and failures are safety-critical. Global maintenance, repair and overhaul (MRO) demand reached USD 136 billion in 2025~\cite{ow2026}, engines are projected to take 53\% of the USD 139 billion commercial aftermarket in 2026, up from 46\% in 2024, and supply-chain constraints added about USD 3.1 billion to airline maintenance costs in 2025~\cite{avweek2026}. One aircraft-on-ground hour costs an airline USD 10,000 to 20,000, and up to USD 100,000 in some cases~\cite{flying2025}. In the 2018 Southwest Airlines Flight 1380 accident, an undetected fatigue crack in a fan blade led to an in-flight blade separation and a passenger fatality~\cite{ntsb2019}. Fixed-interval maintenance either wastes useful life or accepts in-service failure risk; accurate RUL prediction enables predictive maintenance.
+
+The problem is challenging because (i) engine health is latent and the onset of degradation unknown, so a capped (piecewise-linear) label must be assumed~\cite{zheng2017}; (ii) the 21 sensors are noisy and partly redundant, and seven are constant in FD001; (iii) operating conditions mask degradation in the multi-regime subsets~\cite{saxena2008}; (iv) lifetimes vary widely (128 to 362 cycles in FD001) and test histories are truncated (as short as 31 cycles); and (v) the cost of errors is asymmetric while only 100 run-to-failure engines are available for training.
+
+\textbf{Contributions.} Beyond a standard RUL model, the project (1) compares an LSTM against strong simple baselines including measured training and inference cost; (2) analyzes errors by RUL range and direction with the asymmetric PHM08 score; (3) explains both models with permutation importance; (4) converts predictions into a threshold maintenance policy with a validation-based safety margin and counts timely, late and missed removals; and (5) simulates streaming monitoring and provides an interactive dashboard. The single course deliverable is a self-contained Jupyter notebook; this report summarizes it.
+
+%% ===========================================================================
+\section{Problem Formulation}
+%% ===========================================================================
+For engine $i$ at cycle $t$, the observation vector is $\mathbf{x}_{i,t}=[\mathbf{o}_{i,t}^{\top},\mathbf{s}_{i,t}^{\top}]^{\top}\in\mathbb{R}^{24}$, with three operating settings and 21 sensors. C-MAPSS imposes an exponential loss of flow and efficiency, $h_i(t)=1-d_i-\exp(a_i t^{b_i})$, with unknown initial wear $d_i$ and random parameters $a_i,b_i$; failure occurs at $T_i$ when the health index reaches zero~\cite{saxena2008}. The learning target is the capped RUL
+\begin{equation}
+y_{i,t}=\min\big(T_i-t,\;R_{\max}\big),\qquad R_{\max}=125~\text{cycles}.
+\end{equation}
+With $\tilde{\mathbf{x}}_{i,t}\in\mathbb{R}^{p}$ the $p=14$ selected, normalized sensors, a window $\mathbf{X}_{i,t}=[\tilde{\mathbf{x}}_{i,t-L+1},\dots,\tilde{\mathbf{x}}_{i,t}]\in\mathbb{R}^{L\times p}$ is mapped to the RUL by $f_{\boldsymbol\theta}$, trained to minimize the mean squared error over training windows, with whole engines (never windows) split between training and validation.
+
+For each test engine the prediction at its last observed cycle gives the error $\delta_j=\hat{y}_j-y_j$ (positive means late). We report MAE, RMSE, $R^2$ and the PHM08 score~\cite{saxena2008}
+\begin{equation}
+S=\sum_{j}\begin{cases}\exp(-\delta_j/13)-1, & \delta_j<0,\\ \exp(\delta_j/10)-1, & \delta_j\ge 0,\end{cases}
+\end{equation}
+which penalizes late predictions more. An engine is scheduled for removal at the first cycle with $\hat{y}_{i,t}\le\tau+m$, where $\tau$ is the planning lead time and $m$ a safety margin. Fig.~\ref{fig:pdiagram} summarizes the system as a P-diagram.
+
+\begin{figure*}[!t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw, rounded corners=2pt, align=left, inner sep=3pt, line width=0.5pt},
+  arr/.style={-{Latex[length=2.2mm]}, line width=0.8pt}
+]
+\node[box, fill=blue!7, text width=2.8cm, align=center, minimum height=1.9cm] (sys)
+  {\textbf{RUL prognostic system}\\[2pt] preprocessing $+$\\ LSTM regressor $f_{\boldsymbol{\theta}}$\\[1pt] (baselines: RF, LR)};
+\node[box, fill=green!7, text width=5.6cm, left=0.7cm of sys] (sig)
+  {\textbf{Signal factors (inputs)}\\
+   $\bullet$ 21 sensors per cycle: temperatures (T24, T30, T50), pressures (P30, Ps30), shaft speeds (Nf, Nc), fuel-flow ratio, bypass ratio, bleed enthalpy, coolant bleeds\\
+   $\bullet$ 3 operating settings: altitude, Mach, TRA};
+\node[box, fill=orange!9, text width=6.4cm, right=0.7cm of sys] (resp)
+  {\textbf{Intended response}\\
+   $\bullet$ RUL estimate $\hat{y}_{i,t}$ (cycles) close to the true RUL, triggering maintenance when $\hat{y}_{i,t}\le\tau+m$\\
+   $\bullet$ low RMSE, MAE and PHM08 score; high $R^2$\\[1pt]
+   \textbf{Error states:} late prediction ($\hat{y}>y$, failure risk); early prediction ($\hat{y}<y$, wasted life); unstable estimates (false alarms)};
+\node[fit=(sig)(sys)(resp), inner sep=0pt] (row) {};
+\node[box, fill=red!6, text width=17.0cm, above=0.3cm of row] (noise)
+  {\textbf{Noise factors (uncontrollable):} sensor noise; unknown initial wear and manufacturing variation; random degradation rate and fault onset; changing flight conditions (six regimes in FD002/FD004); unknown fault mode (HPC or fan); random truncation of test histories; simulation-to-reality gap (sensor drift, missing data).};
+\node[box, fill=gray!12, text width=17.0cm, below=0.3cm of row] (ctrl)
+  {\textbf{Control factors (design choices):} feature selection; normalization (global or regime-wise); window length $L$; RUL cap $R_{\max}$; model type (LSTM, RF or LR); LSTM depth (1 or 2 layers), units, dropout; learning rate, epochs, batch size; safety margin $m$ and smoothing of the decision rule.};
+\draw[arr] (sig.east |- sys.west) -- (sys.west);
+\draw[arr] (sys.east) -- (resp.west |- sys.east);
+\draw[arr] (noise.south -| sys.north) -- (sys.north);
+\draw[arr] (ctrl.north -| sys.south) -- (sys.south);
+\end{tikzpicture}
+\caption{P-diagram of the aircraft engine RUL prediction problem (from the Assignment 2 report, with the safety margin added as a control factor).}
+\label{fig:pdiagram}
+\end{figure*}
+
+%% ===========================================================================
+\section{Related Work}
+%% ===========================================================================
+Five 2020 to 2025 papers were reviewed; bibliographic details were checked against Crossref metadata. Their reported RMSE and score values are not compared with ours because their subsets, caps and evaluation protocols differ.
+
+\emph{Chen et al.}~\cite{chen2021} feed raw sensor sequences to an LSTM, weight features and time steps with attention, and fuse the learned features with handcrafted ones. Attention shows which time steps matter, but the model has many components to tune and remains largely a black box. \emph{Hong et al.}~\cite{hong2020} combine 1D convolution, LSTM and bidirectional LSTM layers on a reduced sensor set and use SHAP values to explain predictions, directly addressing interpretability at the cost of a heavier hybrid network. \emph{Mo et al.}~\cite{mo2021} use a Transformer encoder with a gated convolutional unit to capture long and local dependencies on C-MAPSS, with higher complexity and data needs. \emph{Asif et al.}~\cite{asif2022} select trending sensors, smooth them with a moving median, use an improved piecewise-linear label and train a deep LSTM on all four subsets, showing that preprocessing and label design matter as much as the network. \emph{de Pater et al.}~\cite{depater2022} connect 1D-CNN prognostics (RUL capped at 125) to alarm-based maintenance scheduling with a safety factor and an integer linear program, linking prediction accuracy to maintenance cost; in their 20-aircraft case study, engine failures account for only 7.4\% of total maintenance cost.
+
+Table~\ref{tab:gaps} lists the gaps this project addresses.
+
+\begin{table}[!t]
+\centering
+\caption{Gaps in the reviewed literature and how this project addresses them}
+\label{tab:gaps}
+\footnotesize
+\begin{tabular}{@{}p{0.42\columnwidth}p{0.50\columnwidth}@{}}
+\toprule
+Gap & This project \\
+\midrule
+Computational cost rarely compared with simple baselines & Training and inference time for LSTM, RF and LR on the same split \\
+Deep models hard to interpret (except~\cite{hong2020}) & Permutation importance for the LSTM against the RF \\
+Few papers turn RUL into decisions (except~\cite{depater2022}) & Threshold rule with a validation-based margin; timely, late and missed counts \\
+Symmetric metrics hide late predictions & PHM08 score, late share and bias by RUL range \\
+Little observability integration & Streaming simulation and an interactive dashboard \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%% ===========================================================================
+\section{Data and Preparation}
+%% ===========================================================================
+\subsection{Dataset}
+The NASA C-MAPSS dataset~\cite{saxena2008,nasa2008} contains run-to-failure trajectories of a simulated 90,000 lb thrust-class turbofan. FD001 has one operating condition and one fault mode (HPC degradation), 100 training engines (20,631 cycles) and 100 test engines whose histories stop before failure, with the true RUL at the last cycle given separately. The training set is read from the course repository~\cite{ise518repo} (\texttt{nasa\_rul.csv}, which adds an RUL column) and the test set and labels from the official NASA archive, both directly from public URLs.
+
+\subsection{Data quality}
+The training file has no missing values, no duplicated rows and no gaps in the cycle counter; its RUL column equals the last cycle minus the current cycle, and it is identical to the official \texttt{train\_FD001.txt}. Lifetimes range from 128 to 362 cycles (mean 206.3, Fig.~\ref{fig:life}). Test histories range from 31 to 303 cycles and the true test RUL from 7 to 145 cycles; 11 test engines exceed the cap of 125.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\figw]{lifetimes.png}
+\caption{Lifetime distribution of the 100 FD001 training engines.}
+\label{fig:life}
+\end{figure}
+
+\subsection{Exploration}
+Six sensors (\texttt{s\_1}, \texttt{s\_5}, \texttt{s\_10}, \texttt{s\_16}, \texttt{s\_18}, \texttt{s\_19}) take a single value and \texttt{s\_6} only two; the three operating settings are constant or vary only by tiny amounts, confirming a single regime (Fig.~\ref{fig:var}). The other 14 sensors trend as failure approaches: temperatures, static pressure Ps30, fan speeds, bypass ratio and bleed enthalpy rise, while HPC outlet pressure, the fuel-flow ratio and the coolant bleeds fall. Ps30 (\texttt{s\_11}) has the strongest correlation with RUL ($-0.70$). The core speeds \texttt{s\_9} and \texttt{s\_14} rise in some engines and fall in others, so their correlation is weaker ($-0.39$, $-0.31$), but they are kept because their engine-specific trend is informative. Several sensors are strongly collinear (for example \texttt{s\_9} and \texttt{s\_14}, about 0.96), and the trend is weak early in life and accelerates near failure, consistent with the exponential degradation model and the capped target.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\figw]{sensor_variability.png}
+\caption{Distinct values per sensor (log scale, left) and Pearson correlation with RUL (right). Grey bars mark constant sensors.}
+\label{fig:var}
+\end{figure}
+
+\subsection{Preprocessing}
+The settings and the seven constant sensors are dropped, leaving 14 sensors. The target is capped at 125 cycles (39.4\% of training rows are at the cap). The 100 training engines are split by engine into 80 for training and 20 for validation (seed 42), and a min-max scaler is fit on the training engines only and applied to validation and test data. The LSTM receives every window of length $L$ within each engine (stride 1); each test engine contributes only its last window, with edge padding when its history is shorter than $L$. For the baselines each window ($L=30$) is summarized by the last value, mean, standard deviation and least-squares slope of each sensor, giving 56 features. The features are computed in double precision, because single-precision rounding was found to flip Random Forest splits depending on batch size.
+
+%% ===========================================================================
+\section{Models and Experiments}
+%% ===========================================================================
+\subsection{Primary approach: LSTM}
+Degradation is a slow, noisy temporal process, so a recurrent network that reads the window in order and accumulates the trend is a natural choice, and LSTMs are a standard and effective approach on C-MAPSS~\cite{asif2022,chen2021}. FD001 has only 80 training engines, so a compact network is preferred over Transformer-style models~\cite{mo2021}. The baseline configuration has one LSTM layer with 64 units, dropout 0.2 and a linear output (20,289 parameters), trained with MSE loss, Adam (learning rate $10^{-3}$), batch size 128 and early stopping on the validation loss. A first version trained on the raw target in cycles did not converge (validation RMSE about 23 cycles; two configurations predicted a constant), so the network is trained on $y/R_{\max}$ and its output rescaled; this only changes numerical conditioning.
+
+\subsection{Experimental analysis}
+One factor at a time was varied from the baseline: layers (1, 2), learning rate ($10^{-2}$, $10^{-3}$, $10^{-4}$) and window length (20, 30, 40). All runs are scored on the same validation points (windows ending at cycle $\ge 40$). Table~\ref{tab:exp} and Fig.~\ref{fig:exp} show the results. Window length had the largest effect: RMSE fell from 15.3 ($L=20$) to 13.8 ($L=30$) and 12.2 cycles ($L=40$). The learning rate mattered less once the target was scaled (13.4 to 14.4) and mainly changed training time. A second layer hurt (15.2 cycles with 2.6 times the parameters), consistent with the small-data challenge. The selected configuration, chosen on validation data only, is one layer, 64 units, learning rate $10^{-3}$ and $L=40$. With one seed per configuration, differences of about one cycle may be within run-to-run variation.
+
+\begin{table}[!t]
+\centering
+\caption{LSTM experiments on the 20 validation engines (one factor at a time; one seed)}
+\label{tab:exp}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Change from baseline & RMSE & MAE & $R^2$ & Epochs & Time (s) \\
+\midrule
+$L=40$ (selected) & \textbf{12.21} & \textbf{9.13} & \textbf{0.914} & 55 & 54 \\
+lr $=10^{-2}$ & 13.42 & 10.19 & 0.897 & 42 & 35 \\
+baseline ($L=30$) & 13.79 & 10.36 & 0.891 & 75 & 64 \\
+lr $=10^{-4}$ & 14.40 & 10.88 & 0.881 & 100 & 82 \\
+2 layers & 15.16 & 11.64 & 0.868 & 23 & 38 \\
+$L=20$ & 15.34 & 11.24 & 0.865 & 88 & 54 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\figw]{experiments.png}
+\caption{Validation RMSE (and training time) against each LSTM factor.}
+\label{fig:exp}
+\end{figure}
+
+\subsection{Comparative approaches}
+Linear Regression and a Random Forest (300 trees, minimum 5 samples per leaf, half of the features per split) are trained on the 56 window features with the same engines and target. On validation, the LSTM (RMSE 12.2) was slightly ahead of the Random Forest (12.9) and well ahead of Linear Regression (17.6). In the Random Forest, window means carry about two thirds of the impurity importance and slopes most of the rest.
+
+%% ===========================================================================
+\section{Results on the Official Test Set}
+%% ===========================================================================
+\subsection{Overall accuracy and cost}
+Table~\ref{tab:test} gives the results on the 100 official test engines, each scored at its last cycle against \texttt{RUL\_FD001.txt}. The Random Forest has the lowest RMSE and PHM08 score and the LSTM the lowest MAE; Linear Regression trails on every metric. Across three seeds the LSTM's test RMSE is $14.06\pm0.30$ and the Random Forest's $13.54\pm0.04$, so the gap of about half a cycle is within the LSTM's run-to-run variation; the Random Forest is, however, much more stable. Validation and test rankings disagree, which shows that with 20 validation engines differences below about one cycle should not be trusted. Scoring against the capped true RUL lowers every RMSE by 1.2 to 1.4 cycles (to 12.6, 12.2 and 14.7), the part of the error caused by the label cap. The LSTM takes roughly a minute to train on a CPU, about 20 to 25 times longer than the Random Forest, while inference for all 100 engines takes milliseconds for every model.
+
+\begin{table}[!t]
+\centering
+\caption{Official FD001 test results (100 engines, last cycle)}
+\label{tab:test}
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Model & MAE & RMSE & $R^2$ & PHM08 & Late & Train s \\
+\midrule
+LSTM & \textbf{9.93} & 13.86 & 0.889 & 330 & 55\% & 54.1 \\
+Random Forest & 10.27 & \textbf{13.58} & \textbf{0.893} & \textbf{262} & 64\% & 2.3 \\
+Linear Reg. & 12.66 & 16.13 & 0.849 & 414 & 51\% & 0.2 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.9\textwidth]{pred_vs_true.png}
+\caption{Predicted against true RUL on the test engines; red points are late (optimistic) predictions, the dashed line is the cap.}
+\label{fig:scatter}
+\end{figure*}
+
+\subsection{Error analysis}
+Errors close to failure matter most for maintenance. Table~\ref{tab:range} breaks them down by true-RUL range. For the 19 engines with at most 25 cycles left, the LSTM's MAE is 2.0 cycles against 3.6 for the Random Forest and 10.0 for Linear Regression, with a small bias (+0.8 cycles). Linear Regression is late by about 11 cycles on average for RUL 25 to 50, the most dangerous behavior. Mid-life (50 to 125) is hard for every model, and above the cap all models are early by about 20 cycles by design. The LSTM's higher PHM08 score despite its near-failure accuracy comes from a few large late misses: test engine 67 alone contributes about 85 of its 330 points.
+
+\begin{table}[!t]
+\centering
+\caption{MAE and bias (cycles) by true-RUL range on the test set}
+\label{tab:range}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+ & \multicolumn{3}{c}{MAE} & \multicolumn{3}{c}{Bias} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-7}
+True RUL (engines) & LSTM & RF & LR & LSTM & RF & LR \\
+\midrule
+0 to 25 (19) & \textbf{2.0} & 3.6 & 10.0 & +0.8 & +2.4 & +3.5 \\
+25 to 50 (14) & \textbf{4.5} & 6.3 & 11.4 & +1.3 & +4.7 & +11.3 \\
+50 to 125 (56) & 11.9 & 11.5 & 11.2 & +4.0 & +3.8 & +1.5 \\
+above 125 (11) & 20.6 & 20.4 & 26.0 & $-20.6$ & $-20.4$ & $-26.0$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Trajectories and poor cases}
+Applied at every cycle, both models stay near the cap while an engine is healthy and follow the true RUL down in the last 50 to 100 cycles (Fig.~\ref{fig:traj}), but predictions fluctuate by roughly 10 cycles from cycle to cycle, which motivates smoothing in the decision rule. The five largest LSTM errors are hard engines rather than model-specific misses, since the Random Forest errs in the same direction on all five. Engines 67 and 79 have short histories and sensor levels typical of much healthier engines, so they are predicted 36 to 45 cycles late; engine 93 looks more worn than it is and is predicted 35 cycles early; engines 96 and 12 are at or above the cap, where the degradation signal is weakest.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.95\textwidth]{trajectories.png}
+\caption{LSTM and Random Forest predictions at every cycle of four test engines with long histories.}
+\label{fig:traj}
+\end{figure*}
+
+\subsection{Interpretability}
+Permutation importance (shuffling one sensor's whole sequence across validation windows and measuring the RMSE increase) shows that both models rely mainly on HPC outlet conditions and core speed (Fig.~\ref{fig:perm}): the LSTM on P30 (\texttt{s\_7}), corrected core speed (\texttt{s\_14}) and T50 (\texttt{s\_4}); the Random Forest on T30 (\texttt{s\_3}), the core speeds and Ps30 (\texttt{s\_11}). This is physically plausible for the HPC fault simulated in FD001. The models pick different members of redundant sensor groups, so importance should be read per group, and the LSTM spreads its reliance more evenly, which makes it less dependent on any single sensor.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\figw]{permutation_importance.png}
+\caption{Permutation importance per sensor (increase in validation RMSE when shuffled).}
+\label{fig:perm}
+\end{figure}
+
+\subsection{Qualitative comparison}
+Table~\ref{tab:qual} combines the measured results with qualitative criteria. The LSTM needs no feature engineering beyond sensor selection and scales naturally to larger, multi-regime data, but it is the least interpretable and the most complex to train. The Random Forest is cheap and stable and provides built-in importances. Linear Regression is the simplest but biased late near failure, and collinear inputs make its coefficients unreliable.
+
+\begin{table}[!t]
+\centering
+\caption{Qualitative comparison (RF: Random Forest, LR: Linear Regression)}
+\label{tab:qual}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}p{0.27\columnwidth}p{0.22\columnwidth}p{0.22\columnwidth}p{0.20\columnwidth}@{}}
+\toprule
+Criterion & LSTM & RF & LR \\
+\midrule
+Seed variation (test RMSE) & $\pm0.30$ & $\pm0.04$ & none \\
+Feature engineering & none & 56 statistics & 56 statistics \\
+Interpretability & low (post hoc) & medium & high in principle \\
+Complexity & high & low & lowest \\
+Scalability & good (mini-batch, GPU) & good & trivial \\
+Observability & service with $L$-cycle buffer & lightweight & edge-friendly \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%% ===========================================================================
+\section{Engineering Interpretation}
+%% ===========================================================================
+\subsection{Maintenance decision rule}
+Each test engine's RUL is predicted at every cycle from cycle 31 onward, and the engine is scheduled for removal at the first cycle with $\hat{y}\le\tau+m$, with an illustrative lead time $\tau=20$ cycles. Following the safety-factor idea of de Pater et al.~\cite{depater2022}, the margin $m$ of each model is the 95th percentile of the validation error $\hat{y}-y$ in the decision zone (true RUL at most $\tau+30$), so it never uses test data. With $r^\ast$ the true RUL at the first alarm, an engine is \emph{timely} if $r^\ast\ge\tau$ (and gives up $r^\ast-\tau$ cycles), \emph{late} if $r^\ast<\tau$, \emph{missed} if it has no alarm but is already inside $\tau$, and \emph{not yet due} otherwise.
+
+\begin{table}[!t]
+\centering
+\caption{Maintenance policy on the 100 test engines ($\tau=20$ cycles; RF: Random Forest, LR: Linear Regression; life lost per timely removal in cycles)}
+\label{tab:policy}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+Model & Policy & Timely & Late/missed & Life lost \\
+\midrule
+LSTM & no margin & 7 & 7 & 1.4 \\
+ & $m=12.4$, smoothed & 26 & \textbf{0} & \textbf{9.9} \\
+RF & no margin & 6 & 8 & 2.5 \\
+ & $m=18.3$, smoothed & 26 & \textbf{0} & 14.0 \\
+LR & no margin & 7 & 8 & 5.7 \\
+ & $m=33.0$, smoothed & 29 & \textbf{0} & 18.1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:policy} shows the outcomes. Without a margin the rule is unsafe for every model: 7 or 8 of the 100 engines are alarmed late or not at all. With the validation-based margins (12.4, 18.3 and 33.0 cycles), no engine is late or missed. The more accurate the model near failure, the smaller the margin it needs, so the LSTM gives up the least life per timely removal (9.9 cycles with a 3-cycle moving median, against 14.0 and 18.1; ``life lost'' in Table~\ref{tab:policy}). Smoothing reduced the life given up by about 1 to 2.5 cycles per removal at no safety cost. The margin sweep in Fig.~\ref{fig:sweep} makes the trade-off explicit: at the same margin the LSTM and the Random Forest give up similar life, so the LSTM's advantage comes from reaching safety with a smaller margin. Only 26 to 30 engines reached the decision zone, so ``zero late alarms'' is a small-sample result; a 95th-percentile margin implies that roughly 1 in 20 engines may still be late in a larger fleet.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.85\textwidth]{margin_tradeoff.png}
+\caption{Safety (engines alarmed late or missed, left) against economy (life given up per timely removal, right) as the safety margin grows; dotted lines mark the margins chosen on validation data.}
+\label{fig:sweep}
+\end{figure*}
+
+\subsection{Risks of incorrect predictions}
+Late predictions are a safety risk: the removal is planned too late and the engine may fail in service or force an unplanned removal with aircraft-on-ground costs~\cite{flying2025}. Early predictions waste part of an expensive overhaul interval, which is costly at fleet scale given the engine share of maintenance spending~\cite{ow2026,avweek2026}. Unstable predictions cause false alarms. RMSE treats both directions equally, which is why the PHM08 score and late shares are reported.
+
+\subsection{Recommendations}
+\begin{enumerate}
+\item Never act on raw point predictions; always add a safety margin estimated from validation errors in the decision zone, and review it whenever the model is retrained.
+\item Deploy the LSTM for removal decisions, because it is the most accurate near failure and gives up the least life for the same safety, and keep the Random Forest as a fast, stable second opinion whose disagreement flags engines for review. Do not use Linear Regression.
+\item Smooth predictions (for example a 3-cycle moving median) or require several consecutive crossings before scheduling a removal.
+\item Set $\tau$ from the operator's real lead time for parts, labor and a shop slot; use a higher error percentile if late removals are very costly.
+\item Monitor the model in service: track errors once true removal times are known, watch for sensor drift, and retrain when the fleet or operating profile changes.
+\item Flag engines with short histories or atypical sensor levels (such as engines 67 and 79) for manual review or more frequent inspection.
+\end{enumerate}
+
+\subsection{Before real-world deployment}
+The models must be retrained and validated on real fleet data with maintenance records; extended to multiple regimes and fault modes (FD002 to FD004 with regime-wise normalization); given uncertainty estimates (for example Monte Carlo dropout, seed ensembles or quantile forests) so the margin can be set per engine; made robust to sensor drift, faults and missing data; adapted to partial health restoration by shop visits; integrated with maintenance planning and slot scheduling~\cite{depater2022}; and governed with documented validation, model versioning and a human in the loop.
+
+%% ===========================================================================
+\section{Monitoring Extension and Dashboard}
+%% ===========================================================================
+In service, readings arrive one cycle at a time. The notebook simulates this for test engine 81: each new reading enters a rolling buffer of the last 40 cycles, the LSTM predicts the RUL, a 3-cycle moving median forms a health indicator, and an alert fires when the indicator first crosses $\tau+m=32.4$ cycles (Fig.~\ref{fig:stream}). The alert fired at cycle 194 with a true RUL of 27 cycles, above the 20-cycle lead time. Each cycle emits a telemetry record (for example a gauge \texttt{engine.rul.predicted} with attribute \texttt{engine.id}) of the kind an OpenTelemetry Collector would forward to a time-series database for display and alerting in Grafana; no telemetry is sent anywhere in the simulation.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\figw]{streaming.png}
+\caption{Streaming simulation for test engine 81: Ps30 sensor stream (top) and the LSTM health indicator with the alarm threshold and alert (bottom).}
+\label{fig:stream}
+\end{figure}
+
+To make the models usable beyond the notebook, an interactive web dashboard was built with Streamlit (folder \texttt{dashboard/} of the project repository). It reuses the notebook pipeline, seed and settings and reproduces its test results exactly (RMSE 13.86, 13.58 and 16.13). Its tabs show the fleet status (REMOVE, WATCH or OK per engine), an engine explorer with predicted and true RUL and raw sensors, the maintenance policy simulator with adjustable $\tau$, margin and smoothing, a live cycle-by-cycle monitor with OpenTelemetry-style records, the model comparison, and the scoring of uploaded engine histories (Fig.~\ref{fig:dash}).
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.49\textwidth]{dashboard_fleet.png}\hfill
+\includegraphics[width=0.49\textwidth]{dashboard_maintenance.png}
+\caption{Interactive dashboard: fleet status with the alarm threshold (left) and the maintenance-policy simulator with the margin trade-off (right).}
+\label{fig:dash}
+\end{figure*}
+
+%% ===========================================================================
+\section{Discussion and Conclusion}
+%% ===========================================================================
+On FD001 a compact one-layer LSTM and a Random Forest on simple window statistics are equally accurate overall, and both clearly beat Linear Regression. The LSTM's advantage is concentrated close to failure, the range in which removal decisions are made, and it turns into an economic benefit once predictions are converted into a maintenance policy: the LSTM needs the smallest safety margin and gives up the least life per removal. Window length was the most influential hyperparameter, a second layer hurt, and target scaling was essential for training. Both models rely mainly on HPC outlet conditions and core speed, consistent with the simulated fault.
+
+Compared with the reviewed literature, which adds attention, convolutional or Transformer components~\cite{chen2021,hong2020,mo2021}, our results suggest that on single-regime data much of the achievable accuracy is already reached by simple models, so the benefit of complex architectures is more likely on multi-regime subsets. In line with Asif et al.~\cite{asif2022}, preprocessing and label design mattered as much as the architecture. The project addresses the gaps in Table~\ref{tab:gaps} by measuring cost against strong baselines, explaining the deep model, analyzing late predictions, and evaluating a decision rule rather than accuracy alone.
+
+The main limitations are the simulated, single-regime data, the untuned cap (which adds 1.2 to 1.4 cycles of RMSE), the small number of engines (validation and test rankings disagreed), one seed per configuration in the default run, point predictions without uncertainty, and edge padding of the 4 test engines with fewer than 40 cycles. Future work should repeat the study on FD002 to FD004, add uncertainty-aware margins, test an LSTM and Random Forest ensemble and lighter recurrent models for edge deployment, and connect the streaming simulation to a real OpenTelemetry and Grafana stack.
+
+%% ===========================================================================
+\section*{AI Use Statement}
+%% ===========================================================================
+Generative AI tools (Claude in a chat interface and the Claude Code agent) assisted with drafting text, writing and debugging code, building the dashboard and preparing this report. Every number was checked against the executed notebook outputs, citations were checked against Crossref metadata, and AI outputs that were wrong were corrected or rejected: a first LSTM that did not converge, two incorrect claims about sensor behavior, a floating-point issue in the feature function, and several overstated comparisons. Section 6 of the notebook documents each significant contribution, how it was verified and what was changed, together with the team's own verification statement. The team is responsible for all content.
+
+%% ===========================================================================
+\begin{thebibliography}{99}
+\bibitem{saxena2008} A. Saxena, K. Goebel, D. Simon, and N. Eklund, ``Damage propagation modeling for aircraft engine run-to-failure simulation,'' in \emph{Proc. 1st Int. Conf. Prognostics Health Manage. (PHM08)}, Denver, CO, USA, Oct. 2008, pp. 1--9, doi: 10.1109/PHM.2008.4711414.
+\bibitem{nasa2008} NASA, ``CMAPSS jet engine simulated data,'' data.nasa.gov, 2008. [Online]. Available: \url{https://data.nasa.gov/dataset/cmapss-jet-engine-simulated-data}
+\bibitem{ise518repo} A. Khamis, ``ISE 518 course datasets (nasa\_rul.csv),'' GitHub, 2026. [Online]. Available: \url{https://github.com/Dr-AlaaKhamis/ISE518}
+\bibitem{khamis2026} A. Khamis, ``Reliability and maintenance engineering: condition monitoring and the P-F interval,'' ISE 518 lecture slides, KFUPM, 2026.
+\bibitem{ow2026} Oliver Wyman, ``Global fleet and MRO market forecast 2026-2036,'' Oliver Wyman Insights, Feb. 2026.
+\bibitem{avweek2026} Aviation Week Network, ``Early 2026 outlook shows MRO market momentum increasing,'' \emph{Aviation Week}, Feb. 2026.
+\bibitem{flying2025} FLYING Magazine, ``AOG: When an airplane, or we, can't fly,'' Apr. 2025.
+\bibitem{ntsb2019} National Transportation Safety Board, ``Left engine failure and subsequent depressurization, Southwest Airlines Flight 1380,'' Aircraft Accident Report NTSB/AAR-19/03, Washington, DC, USA, 2019.
+\bibitem{zheng2017} S. Zheng, K. Ristovski, A. Farahat, and C. Gupta, ``Long short-term memory network for remaining useful life estimation,'' in \emph{Proc. IEEE Int. Conf. Prognostics Health Manage. (ICPHM)}, Dallas, TX, USA, 2017, pp. 88--95.
+\bibitem{chen2021} Z. Chen, M. Wu, R. Zhao, F. Guretno, R. Yan, and X. Li, ``Machine remaining useful life prediction via an attention-based deep learning approach,'' \emph{IEEE Trans. Ind. Electron.}, vol. 68, no. 3, pp. 2521--2531, Mar. 2021, doi: 10.1109/TIE.2020.2972443.
+\bibitem{hong2020} C. W. Hong, C. Lee, K. Lee, M.-S. Ko, D. E. Kim, and K. Hur, ``Remaining useful life prognosis for turbofan engine using explainable deep neural networks with dimensionality reduction,'' \emph{Sensors}, vol. 20, no. 22, art. 6626, 2020, doi: 10.3390/s20226626.
+\bibitem{mo2021} Y. Mo, Q. Wu, X. Li, and B. Huang, ``Remaining useful life estimation via transformer encoder enhanced by a gated convolutional unit,'' \emph{J. Intell. Manuf.}, vol. 32, no. 7, pp. 1997--2006, 2021, doi: 10.1007/s10845-021-01750-x.
+\bibitem{asif2022} O. Asif, S. A. Haider, S. R. Naqvi, J. F. W. Zaki, K.-S. Kwak, and S. M. R. Islam, ``A deep learning model for remaining useful life prediction of aircraft turbofan engine on C-MAPSS dataset,'' \emph{IEEE Access}, vol. 10, pp. 95425--95440, 2022, doi: 10.1109/ACCESS.2022.3203406.
+\bibitem{depater2022} I. de Pater, A. Reijns, and M. Mitici, ``Alarm-based predictive maintenance scheduling for aircraft engines with imperfect remaining useful life prognostics,'' \emph{Reliab. Eng. Syst. Saf.}, vol. 221, art. 108341, 2022, doi: 10.1016/j.ress.2022.108341.
+\end{thebibliography}
+
+\end{document}
