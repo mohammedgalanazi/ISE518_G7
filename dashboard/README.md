@@ -47,8 +47,35 @@ Taken from the running app (LSTM as the decision model, lead time of 20 cycles, 
 | Live monitor | ![Live monitor](screenshots/live.png) |
 | Model comparison | ![Model comparison](screenshots/model.png) |
 
+## Static web version (GitHub Pages)
+
+A static copy of the dashboard is served from the `docs/` folder at
+https://mohammedgalanazi.github.io/ISE518_G7/ and needs no installation.
+
+GitHub Pages serves files only and cannot run Python, so the models are not executed in the browser.
+`export_static.py` runs the trained models once and writes the per-cycle predictions of the 100 test
+engines to `docs/dashboard_data.js`. The page (`docs/index.html`) then recomputes every table, chart and
+policy outcome in the browser from those predictions, so the sliders stay interactive. The "Score your
+own data" tab is not included, because it needs a running model.
+
+To refresh the exported data after retraining:
+
+```bash
+python dashboard/export_static.py
+```
+
+Note on reproducibility: the Random Forest and Linear Regression results on the page equal the notebook
+exactly. The exported LSTM was trained on a different machine and TensorFlow build, and its results
+differ slightly (test RMSE 14.09 against 13.86 in the notebook, validation margin 14.7 against 12.4).
+The page states this on its About tab. Run the export on the machine that produced the notebook results
+to make the two agree.
+
+To switch the site on (once): repository Settings, Pages, Source "Deploy from a branch", branch `main`,
+folder `/docs`, Save.
+
 ## Files
 - `screenshots/`: the images shown above.
 
 - `pipeline.py`: data loading, preprocessing, training, prediction and the maintenance-policy simulation.
 - `app.py`: the Streamlit interface.
+- `export_static.py`: exports the predictions used by the static web version in `docs/`.

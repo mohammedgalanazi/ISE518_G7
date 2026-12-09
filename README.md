@@ -68,7 +68,7 @@ Then use Kernel, Restart Kernel and Run All Cells. An internet connection is req
 | [`presentation/`](presentation/) | Slides (PowerPoint and PDF), the script that builds them, and the presentation guide |
 | [`report/`](report/) | Written report (PDF, Word, LaTeX source and figures) and the earlier Assignment 2 report |
 | [`dashboard/`](dashboard/) | Optional Streamlit dashboard built on the same models |
-| [`docs/`](docs/) | Instructor guidelines, notebook plan and literature sources |
+| [`docs/`](docs/) | Instructor guidelines, notebook plan and literature sources; also the static web dashboard served by GitHub Pages (`index.html`) |
 | [`requirements.txt`](requirements.txt) | Python dependencies for a local run |
 
 The slides, report and dashboard are companion material. The notebook is self-contained and does not depend on any of them.
@@ -76,6 +76,10 @@ The slides, report and dashboard are companion material. The notebook is self-co
 ## Dashboard
 
 The optional Streamlit dashboard reuses the notebook's data, preprocessing and models. The fleet overview below shows the predicted RUL of the 100 test engines against the alarm threshold. More screenshots and the run instructions are in [`dashboard/`](dashboard/).
+
+**Live version (no installation):** https://mohammedgalanazi.github.io/ISE518_G7/
+
+The live page is a static replay hosted on GitHub Pages. The models were run once and their per-cycle predictions were exported, so the fleet overview, engine explorer, maintenance policy, live monitor and model comparison all work in the browser. Scoring your own data needs the Streamlit version.
 
 ![Dashboard fleet overview: predicted RUL per test engine with REMOVE, WATCH and OK status](dashboard/screenshots/fleet.png)
 

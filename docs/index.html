@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Engine RUL Dashboard (ISE 518, Group 7)</title>
+<!--
+  Static version of the Streamlit dashboard in dashboard/app.py, for GitHub Pages.
+  GitHub Pages cannot run Python, so the model predictions are precomputed by
+  dashboard/export_static.py into dashboard_data.js. Everything on this page
+  (status, maintenance policy, metrics, streaming replay) is recomputed in the
+  browser from those predictions, with the same rules as the Streamlit app.
+-->
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink2: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+    --m1: #257de0; --m2: #f47230; --m3: #00b894;            /* LSTM, Random Forest, Linear Regression */
+    --good: #0aac23; --warn: #fbb315; --crit: #dc3c3d; --neutral: #9c9c9c;
+    --good-text: #006c10; --crit-text: #b42324; --warn-bg: #fff6dd; --crit-bg: #fdeaea; --good-bg: #e7f6e9;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c;
+      --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+      --m1: #338ced; --m2: #e76624; --m3: #00a888;
+      --neutral: #6f6f6f;
+      --good-text: #53c556; --crit-text: #f08a8a; --warn-bg: #3a2f0c; --crit-bg: #3a1717; --good-bg: #12301a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 15px; line-height: 1.45; }
+  header { padding: 20px 24px 8px; max-width: 1280px; margin: 0 auto; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 0 0 12px; }
+  h3 { font-size: 15px; margin: 0 0 8px; }
+  .sub { color: var(--ink2); margin: 0; }
+  main { max-width: 1280px; margin: 0 auto; padding: 0 24px 48px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 20px 28px; align-items: flex-end; margin: 12px 0 16px; }
+  .controls label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ink2); }
+  [hidden] { display: none !important; }
+  .controls .chips label { flex-direction: row; color: var(--ink); font-size: 14px; }
+  .grid2 > *, .grid3 > * { min-width: 0; }
+  .controls label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--ink); font-size: 14px; }
+  select, input[type=range], button { font: inherit; }
+  select { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--axis); background: var(--surface); color: var(--ink); }
+  input[type=range] { width: 180px; accent-color: var(--m1); }
+  .threshold { margin-left: auto; text-align: right; }
+  .threshold .v { font-size: 26px; font-weight: 600; }
+  .note { color: var(--ink2); font-size: 13px; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--axis); margin-bottom: 16px; }
+  .tabs button { background: none; border: none; border-bottom: 3px solid transparent; padding: 10px 14px; color: var(--ink2); cursor: pointer; }
+  .tabs button[aria-selected=true] { color: var(--ink); border-bottom-color: var(--m1); font-weight: 600; }
+  .tabs button:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--m1); outline-offset: 2px; }
+  .panel[hidden] { display: none; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; }
+  .kpi .k { color: var(--ink2); font-size: 13px; }
+  .kpi .v { font-size: 28px; font-weight: 600; }
+  .grid2 { display: grid; grid-template-columns: 3fr 2fr; gap: 16px; }
+  .grid2.even { grid-template-columns: 1fr 1fr; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  @media (max-width: 900px) { .grid2, .grid2.even, .grid3 { grid-template-columns: 1fr; } .threshold { margin-left: 0; text-align: left; } }
+  .stack { display: flex; flex-direction: column; gap: 16px; }
+  .tablewrap { overflow: auto; max-height: 460px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 6px 10px; text-align: right; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+  th { color: var(--ink2); font-weight: 600; position: sticky; top: 0; background: var(--surface); }
+  th:first-child, td:first-child, td.l, th.l { text-align: left; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .pill.REMOVE, .pill.late, .pill.missed { background: var(--crit-bg); color: var(--crit-text); }
+  .pill.WATCH { background: var(--warn-bg); color: var(--ink); }
+  .pill.OK, .pill.timely { background: var(--good-bg); color: var(--good-text); }
+  .pill.notdue { background: var(--grid); color: var(--ink2); }
+  .banner { border-radius: 10px; padding: 10px 14px; font-weight: 600; margin-bottom: 12px; }
+  .banner.ok { background: var(--good-bg); color: var(--good-text); }
+  .banner.alert { background: var(--crit-bg); color: var(--crit-text); }
+  .btn { padding: 7px 14px; border-radius: 8px; border: 1px solid var(--m1); background: var(--m1); color: #fff; cursor: pointer; }
+  .btn.ghost { background: none; color: var(--ink); border-color: var(--axis); }
+  pre { background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 10px; overflow: auto; font-size: 13px; margin: 0; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--ink2); margin-bottom: 4px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0; }
+  .chips label { font-size: 14px; display: flex; align-items: center; gap: 6px; }
+  .about p, .about li { max-width: 80ch; }
+  a { color: var(--m1); }
+  .chart { width: 100%; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Engine RUL Dashboard</h1>
+  <p class="sub">ISE 518, KFUPM, Fall 2026, Group 7. Remaining useful life (RUL) of the 100 NASA C-MAPSS FD001 test engines, predicted by the project models.</p>
+</header>
+<main>
+  <!-- Decision settings shared by every tab (same controls as the Streamlit sidebar) -->
+  <div class="controls card" id="controls">
+    <label>Model for decisions
+      <select id="model"></select></label>
+    <label><span>Planning lead time τ: <b id="tauOut"></b> cycles</span>
+      <input type="range" id="tau" min="5" max="50" step="1"></label>
+    <label class="check"><input type="checkbox" id="useVal" checked> Safety margin from validation errors</label>
+    <label id="marginWrap" hidden><span>Safety margin m: <b id="marginOut"></b> cycles</span>
+      <input type="range" id="margin" min="0" max="50" step="0.5" value="10"></label>
+    <label class="check"><input type="checkbox" id="smooth" checked> 3-cycle moving median</label>
+    <div class="threshold"><div class="note">Alarm threshold τ + m (remove when predicted RUL is at or below it)</div>
+      <div class="v" id="thrOut"></div><div class="note" id="marginNote"></div></div>
+  </div>
+
+  <div class="tabs" role="tablist" id="tabs"></div>
+
+  <section class="panel" id="p-fleet" role="tabpanel">
+    <h2>Fleet status at the last observed cycle</h2>
+    <div class="kpis" id="fleetKpis"></div>
+    <div class="grid2">
+      <div class="card"><h3 id="fleetTitle"></h3>
+        <div class="legend"><span><i style="background:var(--crit)"></i>REMOVE: at or below the threshold</span><span><i style="background:var(--warn)"></i>WATCH: within 30 cycles of it</span><span><i style="background:var(--good)"></i>OK</span></div>
+        <div id="fleetChart" class="chart" style="height:400px"></div></div>
+      <div class="card"><h3>All engines, lowest predicted RUL first</h3><div class="tablewrap" id="fleetTable"></div></div>
+    </div>
+    <p class="note">True RUL is shown because this is the NASA benchmark test set; in service it would be unknown.</p>
+  </section>
+
+  <section class="panel" id="p-engine" role="tabpanel" hidden>
+    <div class="controls" style="margin-top:0">
+      <label>Test engine <select id="unit"></select></label>
+      <div><div class="note">Models shown</div><div class="chips" id="modelChips"></div></div>
+    </div>
+    <div class="card"><h3 id="engTitle"></h3><div id="engChart" class="chart" style="height:400px"></div>
+      <p class="note" id="engNote"></p></div>
+    <h3 style="margin-top:16px">Sensors (raw units)</h3>
+    <div class="chips" id="sensorChips"></div>
+    <div class="grid3" id="sensorCharts"></div>
+  </section>
+
+  <section class="panel" id="p-policy" role="tabpanel" hidden>
+    <h2>Rule: schedule removal at the first cycle with predicted RUL ≤ τ + m</h2>
+    <div class="kpis" id="polKpis"></div>
+    <div class="grid2 even">
+      <div class="stack">
+        <div class="card"><h3>All models under the same rule</h3><div id="polAll"></div></div>
+        <div class="card"><h3 id="histTitle"></h3><div id="histChart" class="chart" style="height:280px"></div></div>
+      </div>
+      <div class="stack">
+        <div class="card"><h3 id="sweepTitle1"></h3><div id="sweepLate" class="chart" style="height:240px"></div></div>
+        <div class="card"><h3 id="sweepTitle2"></h3><div id="sweepLife" class="chart" style="height:240px"></div></div>
+      </div>
+    </div>
+    <details class="card" style="margin-top:16px"><summary>Per-engine outcomes</summary><div class="tablewrap" id="polTable" style="margin-top:8px"></div></details>
+  </section>
+
+  <section class="panel" id="p-live" role="tabpanel" hidden>
+    <h2>Streaming replay (OpenTelemetry / Grafana style)</h2>
+    <p class="note">Each step reveals one more flight cycle, as a telemetry pipeline would deliver it. The predictions were computed in advance by the trained model; this page replays them. Records use OpenTelemetry-like metric names; in production a collector would export them to a time-series store and Grafana would draw this panel and fire the alert.</p>
+    <div class="controls">
+      <label>Engine to stream <select id="sUnit"></select></label>
+      <label>Speed <select id="speed"><option value="0">Instant</option><option value="15" selected>Fast</option><option value="60">Medium</option><option value="200">Slow</option></select></label>
+      <button class="btn" id="startBtn">▶ Start stream</button>
+    </div>
+    <div class="banner ok" id="liveBanner"></div>
+    <div class="card"><div id="liveChart" class="chart" style="height:380px"></div></div>
+    <div class="kpis" id="liveKpis" style="margin-top:16px"></div>
+    <pre id="liveLog"></pre>
+  </section>
+
+  <section class="panel" id="p-models" role="tabpanel" hidden>
+    <h2>Official FD001 test protocol: prediction at each engine’s last cycle</h2>
+    <div class="card" style="margin-bottom:16px"><div id="metricTable"></div></div>
+    <div class="grid2 even">
+      <div class="card"><h3>Predicted against true RUL</h3><div id="scatterChart" class="chart" style="height:400px"></div></div>
+      <div class="card"><h3>MAE by true-RUL range (cycles)</h3><div id="rangeChart" class="chart" style="height:400px"></div><div id="rangeTable"></div></div>
+    </div>
+    <p class="note">Near failure (true RUL 0 to 25) the LSTM is the most accurate model, which is what drives its smaller safety margin. Above the cap of 125 every model underestimates by design.</p>
+  </section>
+
+  <section class="panel about" id="p-about" role="tabpanel" hidden>
+    <div class="card" id="about"></div>
+  </section>
+</main>
+
+<script src="vendor/plotly-basic.min.js"></script>
+<script src="dashboard_data.js"></script>
+<script>
+"use strict";
+// ---------------------------------------------------------------
+// Data and small helpers
+// ---------------------------------------------------------------
+const D = window.DASHBOARD_DATA, MODELS = D.models, E = D.engines;
+const $ = (id) => document.getElementById(id);
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const MODEL_VAR = { "LSTM": "--m1", "Random Forest": "--m2", "Linear Regression": "--m3" };
+const mcol = (m) => css(MODEL_VAR[m]);
+const f1 = (x) => (x == null || isNaN(x)) ? "n/a" : x.toFixed(1);
+const mean = (a) => a.length ? a.reduce((s, v) => s + v, 0) / a.length : NaN;
+const byUnit = (u) => E.find((e) => e.unit === +u);
+const trueRul = (e, cycle) => e.rul_end + e.n - cycle;          // true RUL at a given cycle of a test engine
+// Rolling median over the last 3 values (pandas rolling(3, min_periods=1).median())
+function med3(a) {
+  return a.map((v, i) => {
+    const w = a.slice(Math.max(0, i - 2), i + 1).slice().sort((x, y) => x - y);
+    return w.length === 3 ? w[1] : w.length === 2 ? (w[0] + w[1]) / 2 : w[0];
+  });
+}
+const state = { model: "LSTM", tau: D.tau, useVal: true, margin: 10, smooth: true,
+                unit: 81, shown: ["LSTM", "Random Forest"], sensors: ["s_11", "s_4", "s_12"], sUnit: 81, timer: null };
+const marginOf = (m) => state.useVal ? D.margins[m] : state.margin;
+const threshold = () => state.tau + marginOf(state.model);
+
+// Notebook Section 5.1 rule, identical to simulate_policy() in dashboard/pipeline.py
+function simulate(model, thr, tau, smooth) {
+  return E.map((e) => {
+    let p = e.pred[model].slice(30);                             // decisions start at cycle 31
+    if (smooth) p = med3(p);
+    const i = p.findIndex((v) => v <= thr);
+    if (i >= 0) {
+      const cycle = 31 + i, r = trueRul(e, cycle), timely = r >= tau;
+      return { unit: e.unit, outcome: timely ? "timely" : "late", cycle, r, given: timely ? r - tau : 0 };
+    }
+    return { unit: e.unit, outcome: e.rul_end < tau ? "missed" : "not yet due", cycle: null, r: null, given: 0 };
+  });
+}
+function summarize(res) {
+  const n = (o) => res.filter((r) => r.outcome === o).length;
+  const t = res.filter((r) => r.outcome === "timely");
+  return { timely: n("timely"), late: n("late"), missed: n("missed"), notdue: n("not yet due"), life: mean(t.map((r) => r.given)) };
+}
+function metrics(model) {
+  const err = E.map((e) => e.pred[model][e.n - 1] - e.rul_end), y = E.map((e) => e.rul_end), ybar = mean(y);
+  const sse = err.reduce((s, d) => s + d * d, 0);
+  return { MAE: mean(err.map(Math.abs)), RMSE: Math.sqrt(sse / err.length),
+           R2: 1 - sse / y.reduce((s, v) => s + (v - ybar) ** 2, 0),
+           PHM08: err.reduce((s, d) => s + (d < 0 ? Math.exp(-d / 13) - 1 : Math.exp(d / 10) - 1), 0),
+           late: mean(err.map((d) => d > 0 ? 1 : 0)) };
+}
+
+// ---------------------------------------------------------------
+// Chart helpers (Plotly with the page's colors; one y-axis per chart)
+// ---------------------------------------------------------------
+function layout(extra) {
+  const ink2 = css("--ink2"), grid = css("--grid"), axis = css("--axis");
+  const ax = { gridcolor: grid, linecolor: axis, zerolinecolor: axis, tickfont: { color: ink2, size: 12 },
+               title: { font: { color: ink2, size: 12 } }, automargin: true };
+  const base = { paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)", font: { family: "system-ui, sans-serif", color: css("--ink") },
+                 margin: { l: 48, r: 16, t: 8, b: 40 }, hoverlabel: { font: { family: "system-ui, sans-serif" } },
+                 legend: { orientation: "h", y: 1.12, x: 0, font: { color: ink2, size: 12 } }, showlegend: false,
+                 xaxis: JSON.parse(JSON.stringify(ax)), yaxis: JSON.parse(JSON.stringify(ax)) };
+  for (const k in extra) base[k] = (k === "xaxis" || k === "yaxis") ? Object.assign(base[k], extra[k]) : extra[k];
+  return base;
+}
+const draw = (id, traces, lay) => Plotly.react(id, traces, layout(lay), { displayModeBar: false, responsive: true });
+const hline = (y, color, dash) => ({ type: "line", xref: "paper", x0: 0, x1: 1, y0: y, y1: y, line: { color, width: 1.5, dash } });
+const vline = (x, color, dash) => ({ type: "line", yref: "paper", y0: 0, y1: 1, x0: x, x1: x, line: { color, width: 1.5, dash } });
+const note = (text, x, y, xref, yref, anchor) => ({ text, x, y, xref, yref, showarrow: false, xanchor: anchor || "right", yanchor: "bottom", font: { size: 12, color: css("--ink2") } });
+function table(head, rows, leftCols) {
+  const lc = leftCols || [0];
+  const cell = (tag, v, j) => `<${tag}${lc.includes(j) ? ' class="l"' : ""}>${v}</${tag}>`;
+  return `<table><thead><tr>${head.map((h, j) => cell("th", h, j)).join("")}</tr></thead><tbody>` +
+         rows.map((r) => `<tr>${r.map((v, j) => cell("td", v, j)).join("")}</tr>`).join("") + "</tbody></table>";
+}
+const kpi = (k, v) => `<div class="kpi"><div class="k">${k}</div><div class="v">${v}</div></div>`;
+const pill = (s) => `<span class="pill ${s.replace(/ /g, "").replace("notyetdue", "notdue")}">${s}</span>`;
+
+// ---------------------------------------------------------------
+// 1. Fleet overview
+// ---------------------------------------------------------------
+function renderFleet() {
+  const thr = threshold(), m = state.model;
+  const rows = E.map((e) => { const p = e.pred[m][e.n - 1];
+    return { unit: e.unit, n: e.n, p, rul: e.rul_end, status: p <= thr ? "REMOVE" : p <= thr + 30 ? "WATCH" : "OK" }; })
+    .sort((a, b) => a.p - b.p);
+  const count = (s) => rows.filter((r) => r.status === s).length;
+  $("fleetKpis").innerHTML = kpi("Engines monitored", rows.length) + kpi("Remove now", count("REMOVE")) +
+    kpi("Watch list", count("WATCH")) + kpi(`${m} test RMSE`, metrics(m).RMSE.toFixed(2) + " cycles");
+  $("fleetTitle").textContent = `Predicted RUL per engine (${m}), sorted`;
+  const col = { REMOVE: css("--crit"), WATCH: css("--warn"), OK: css("--good") };
+  draw("fleetChart", [{ type: "bar", x: rows.map((r, i) => i), y: rows.map((r) => r.p), marker: { color: rows.map((r) => col[r.status]) },
+    customdata: rows.map((r) => [r.unit, r.status, r.n, r.rul]),
+    hovertemplate: "Engine %{customdata[0]}: %{customdata[1]}<br>predicted RUL %{y:.1f}<br>true RUL %{customdata[3]}<br>cycles flown %{customdata[2]}<extra></extra>" }],
+    { bargap: 0.25, xaxis: { showticklabels: false, title: { text: "test engines, lowest predicted RUL first" }, showgrid: false },
+      yaxis: { title: { text: "predicted RUL (cycles)" } }, shapes: [hline(thr, css("--crit"), "dash")],
+      annotations: [Object.assign(note(`threshold τ + m = ${f1(thr)}`, 0.02, thr, "paper", "y", "left"), { bgcolor: css("--surface"), yshift: 4 })] });
+  $("fleetTable").innerHTML = table(["unit", "cycles flown", "predicted RUL", "true RUL", "status"],
+    rows.map((r) => [r.unit, r.n, f1(r.p), r.rul, pill(r.status)]));
+}
+
+// ---------------------------------------------------------------
+// 2. Engine explorer
+// ---------------------------------------------------------------
+function renderEngine() {
+  const e = byUnit(state.unit), x = Array.from({ length: e.n }, (_, i) => i + 1), thr = threshold();
+  const traces = [{ x, y: x.map((c) => Math.min(trueRul(e, c), D.r_max)), name: "true RUL (capped)", mode: "lines",
+                    line: { color: css("--ink"), width: 2, dash: "dot" }, hovertemplate: "%{y:.0f}<extra>true RUL (capped)</extra>" }];
+  for (const m of MODELS) if (state.shown.includes(m))
+    traces.push({ x, y: state.smooth ? med3(e.pred[m]) : e.pred[m], name: m, mode: "lines", line: { color: mcol(m), width: 2 },
+                  hovertemplate: "%{y:.1f}<extra>" + m + "</extra>" });
+  $("engTitle").textContent = `Engine ${e.unit}: predicted against true RUL`;
+  draw("engChart", traces, { showlegend: true, hovermode: "x unified", margin: { l: 48, r: 16, t: 28, b: 40 },
+    xaxis: { title: { text: "cycle" } }, yaxis: { title: { text: "RUL (cycles)" }, range: [0, D.r_max + 15] },
+    shapes: [hline(thr, css("--crit"), "dash"), hline(state.tau, css("--ink2"), "dot")],
+    annotations: [note(`τ + m = ${f1(thr)}`, 1, thr, "paper", "y"), note(`τ = ${state.tau}`, 0, state.tau, "paper", "y", "left")] });
+  $("engNote").textContent = `Predictions before cycle ${D.lstm_window} use an edge-padded window and are less reliable.`;
+  $("sensorCharts").innerHTML = state.sensors.map((s) => { const n = D.sensor_names[s];
+    return `<div class="card"><h3>${s} ${n[0]}: ${n[1]} [${n[2]}]</h3><div id="sc_${s}" class="chart" style="height:200px"></div></div>`; }).join("");
+  for (const s of state.sensors)
+    draw("sc_" + s, [{ x, y: e.sensors[s], mode: "lines", line: { color: css("--ink2"), width: 1.5 }, hovertemplate: "cycle %{x}: %{y}<extra></extra>" }],
+      { xaxis: { title: { text: "cycle" } }, margin: { l: 56, r: 12, t: 4, b: 36 } });
+}
+
+// ---------------------------------------------------------------
+// 3. Maintenance policy
+// ---------------------------------------------------------------
+function renderPolicy() {
+  const m = state.model, thr = threshold(), res = simulate(m, thr, state.tau, state.smooth), s = summarize(res);
+  $("polKpis").innerHTML = kpi("Timely", s.timely) + kpi("Late (alarm with less than τ left)", s.late) + kpi("Missed (no alarm, inside τ)", s.missed) +
+    kpi("Not yet due", s.notdue) + kpi("Life given up per removal", isNaN(s.life) ? "n/a" : f1(s.life) + " cycles");
+  $("polAll").innerHTML = table(["model", "margin m", "timely", "late + missed", "life given up"], MODELS.map((mm) => {
+    const r = summarize(simulate(mm, state.tau + marginOf(mm), state.tau, state.smooth));
+    return [mm, f1(marginOf(mm)), r.timely, r.late + r.missed, f1(r.life)]; }));
+  // Histogram of the life given up by timely removals (5-cycle bins)
+  const given = res.filter((r) => r.outcome === "timely").map((r) => r.given), w = 5;
+  const nb = Math.max(1, Math.ceil((Math.max(0, ...given) + 0.001) / w)), bins = Array(nb).fill(0);
+  given.forEach((g) => bins[Math.min(nb - 1, Math.floor(g / w))]++);
+  $("histTitle").textContent = `Life given up per timely removal (${m})`;
+  draw("histChart", [{ type: "bar", x: bins.map((_, i) => i * w + w / 2), y: bins, width: w - 0.4, marker: { color: mcol(m) },
+    customdata: bins.map((_, i) => [i * w, i * w + w]), hovertemplate: "%{customdata[0]} to %{customdata[1]} cycles: %{y} engines<extra></extra>" }],
+    { xaxis: { title: { text: "cycles given up" } }, yaxis: { title: { text: "engines" }, dtick: Math.max(1, Math.ceil(Math.max(...bins) / 5)) } });
+  // Margin sweep: two charts with one axis each (safety, then economy)
+  const ms = Array.from({ length: 17 }, (_, i) => i * 2.5);
+  const sw = ms.map((mm) => summarize(simulate(m, state.tau + mm, state.tau, state.smooth)));
+  const cur = marginOf(m), mark = { shapes: [vline(cur, css("--ink2"), "dot")], annotations: [Object.assign(note("current m", cur, 1, "x", "paper", "left"), { yanchor: "top", xshift: 4 })] };
+  $("sweepTitle1").textContent = `Safety: engines alarmed late or missed as the margin grows (${m})`;
+  $("sweepTitle2").textContent = `Economy: cycles of life given up per timely removal (${m})`;
+  draw("sweepLate", [{ x: ms, y: sw.map((r) => r.late + r.missed), mode: "lines+markers", line: { color: css("--crit"), width: 2 }, marker: { size: 8 },
+    hovertemplate: "m = %{x}: %{y} engines late or missed<extra></extra>" }],
+    Object.assign({ xaxis: { title: { text: "safety margin m (cycles)" } }, yaxis: { title: { text: "engines" }, rangemode: "tozero" } }, mark));
+  draw("sweepLife", [{ x: ms, y: sw.map((r) => r.life), mode: "lines+markers", line: { color: mcol(m), width: 2 }, marker: { size: 8 },
+    hovertemplate: "m = %{x}: %{y:.1f} cycles given up<extra></extra>" }],
+    Object.assign({ xaxis: { title: { text: "safety margin m (cycles)" } }, yaxis: { title: { text: "cycles" }, rangemode: "tozero" } }, mark));
+  $("polTable").innerHTML = table(["unit", "outcome", "alarm cycle", "true RUL at alarm", "cycles given up"],
+    res.map((r) => [r.unit, pill(r.outcome), r.cycle ?? "", r.r ?? "", r.outcome === "timely" ? f1(r.given) : ""]));
+}
+
+// ---------------------------------------------------------------
+// 4. Live monitor (replay of the precomputed predictions, one cycle at a time)
+// ---------------------------------------------------------------
+function renderLive(k) {
+  const e = byUnit(state.sUnit), m = state.model, thr = threshold();
+  k = Math.min(k, e.n);
+  const x = Array.from({ length: k }, (_, i) => i + 1), raw = e.pred[m].slice(0, k), health = med3(raw);
+  const ai = health.findIndex((h, i) => h <= thr && i + 1 >= D.lstm_window);       // first alert at or after cycle L
+  const shapes = [hline(thr, css("--crit"), "dash")], ann = [note("alarm threshold", 1, thr, "paper", "y")];
+  if (ai >= 0) { shapes.push(vline(ai + 1, css("--crit"), "solid")); ann.push(note(`alert, cycle ${ai + 1}`, ai + 1, 1, "x", "paper", "right")); }
+  draw("liveChart", [
+    { x, y: raw, name: "raw prediction", mode: "lines", opacity: 0.4, line: { color: mcol(m), width: 1 }, hovertemplate: "%{y:.1f}<extra>raw prediction</extra>" },
+    { x, y: health, name: "health indicator (3-cycle median)", mode: "lines", line: { color: mcol(m), width: 3 }, hovertemplate: "%{y:.1f}<extra>health indicator</extra>" }],
+    { showlegend: true, hovermode: "x unified", margin: { l: 48, r: 16, t: 28, b: 40 }, xaxis: { title: { text: "cycle" }, range: [0, e.n + 5] },
+      yaxis: { title: { text: "RUL (cycles)" }, range: [0, D.r_max + 15] }, shapes, annotations: ann });
+  const rec = { "engine.id": e.unit, "cycle": k, "engine.rul.predicted": raw[k - 1], "engine.health_indicator": +health[k - 1].toFixed(1),
+                "sensor.ps30_psia": +e.sensors.s_11[k - 1].toFixed(2), "alert": ai >= 0 };
+  $("liveKpis").innerHTML = kpi("Cycle", k) + kpi("Health indicator (RUL)", health[k - 1].toFixed(0)) + kpi("Ps30 (psia)", rec["sensor.ps30_psia"]);
+  $("liveLog").textContent = JSON.stringify(rec);
+  const b = $("liveBanner");
+  if (ai >= 0) { b.className = "banner alert";
+    b.textContent = `⚠ ALERT at cycle ${ai + 1}: health indicator at or below ${f1(thr)}. Schedule engine removal. (True RUL at alert: ${trueRul(e, ai + 1)} cycles)`; }
+  else { b.className = "banner ok"; b.textContent = "✓ Engine healthy: no alert"; }
+}
+function stopStream() { if (state.timer) { clearInterval(state.timer); state.timer = null; } $("startBtn").textContent = "▶ Start stream"; }
+function startStream() {
+  if (state.timer) { stopStream(); renderLive(Infinity); return; }
+  const e = byUnit(state.sUnit), delay = +$("speed").value;
+  if (!delay) { renderLive(e.n); return; }
+  let k = 1; $("startBtn").textContent = "■ Stop";
+  renderLive(k);
+  state.timer = setInterval(() => { k++; renderLive(k); if (k >= e.n) stopStream(); }, delay);
+}
+
+// ---------------------------------------------------------------
+// 5. Model comparison
+// ---------------------------------------------------------------
+function renderModels() {
+  $("metricTable").innerHTML = table(["model", "MAE", "RMSE", "R²", "PHM08", "late share", "train time (s)"], MODELS.map((m) => { const k = metrics(m);
+    return [m, k.MAE.toFixed(2), k.RMSE.toFixed(2), k.R2.toFixed(3), k.PHM08.toFixed(0), (100 * k.late).toFixed(0) + "%", D.train_time_s[m].toFixed(1)]; }));
+  const traces = MODELS.map((m) => ({ x: E.map((e) => e.rul_end), y: E.map((e) => e.pred[m][e.n - 1]), name: m, mode: "markers",
+    marker: { color: mcol(m), size: 8, line: { color: css("--surface"), width: 1 } }, customdata: E.map((e) => e.unit),
+    hovertemplate: "Engine %{customdata}<br>true %{x}, predicted %{y:.1f}<extra>" + m + "</extra>" }));
+  draw("scatterChart", traces, { showlegend: true, margin: { l: 48, r: 16, t: 28, b: 40 },
+    xaxis: { title: { text: "true RUL (cycles)" }, range: [0, 150] }, yaxis: { title: { text: "predicted RUL (cycles)" }, range: [0, 150] },
+    shapes: [{ type: "line", x0: 0, y0: 0, x1: 150, y1: 150, line: { color: css("--axis"), width: 1.5 } }] });
+  const ranges = [["0 to 25", 0, 25], ["25 to 50", 25, 50], ["50 to 125", 50, 125], ["above 125", 125, Infinity]];
+  const mae = (m, lo, hi) => mean(E.filter((e) => (lo === 0 ? e.rul_end >= lo : e.rul_end > lo) && e.rul_end <= hi).map((e) => Math.abs(e.pred[m][e.n - 1] - e.rul_end)));
+  draw("rangeChart", MODELS.map((m) => ({ type: "bar", name: m, x: ranges.map((r) => r[0]), y: ranges.map((r) => mae(m, r[1], r[2])),
+    marker: { color: mcol(m) }, hovertemplate: "%{x}: MAE %{y:.1f}<extra>" + m + "</extra>" })),
+    { showlegend: true, barmode: "group", bargap: 0.3, bargroupgap: 0.08, margin: { l: 48, r: 16, t: 28, b: 40 },
+      xaxis: { title: { text: "true RUL range (cycles)" }, showgrid: false }, yaxis: { title: { text: "MAE (cycles)" } } });
+  $("rangeTable").innerHTML = table(["true RUL", ...MODELS], ranges.map((r) => [r[0], ...MODELS.map((m) => f1(mae(m, r[1], r[2])))]));
+}
+
+// ---------------------------------------------------------------
+// 6. About
+// ---------------------------------------------------------------
+function renderAbout() {
+  const c = D.config, k = metrics("LSTM");
+  $("about").innerHTML = `
+  <h2>About this page</h2>
+  <p>This is the static, GitHub Pages version of the project’s Streamlit dashboard (<code>dashboard/app.py</code> in the
+  <a href="https://github.com/mohammedgalanazi/ISE518_G7">repository</a>). GitHub Pages cannot run Python, so the three models were run once
+  (<code>dashboard/export_static.py</code>, ${D.exported_at}, TensorFlow ${D.tf_version}) and their predictions at every cycle of the 100 test
+  engines are stored with the page. Fleet status, the maintenance policy, the metrics and the streaming replay are recomputed in your browser
+  with the same rules as the app. The “Score your own data” tab of the Streamlit app needs the live models and is only available when the
+  app is run locally.</p>
+  <p><b>Reproducibility note.</b> The Random Forest and Linear Regression results on this page equal the notebook’s (test RMSE 13.58 and 16.13).
+  The LSTM was retrained on a different machine for this export and gives a test RMSE of ${k.RMSE.toFixed(2)} and a safety margin of
+  ${f1(D.margins.LSTM)} cycles, against 13.86 and 12.4 in the notebook run. This is inside the seed-to-seed variation the notebook reports for the
+  LSTM (14.06 ± 0.30), but LSTM numbers on this page are therefore not identical to the notebook’s.</p>
+  <h3>Models</h3>
+  <ul><li>LSTM: ${c.layers} layer, ${c.units} units, dropout ${c.dropout}, learning rate ${c.lr}, window L = ${c.window} cycles; target scaled to y / 125 during training.</li>
+  <li>Random Forest: 300 trees, minimum 5 samples per leaf, half of the features per split, on 56 window features (L = 30).</li>
+  <li>Linear Regression on the same 56 features.</li></ul>
+  <p><b>Target and split:</b> capped RUL y = min(RUL, 125); 80 training and 20 validation engines (seed 42); min-max scaling fit on training engines only.</p>
+  <p><b>Safety margin:</b> 95th percentile of (prediction minus truth) on validation windows with true RUL ≤ τ + 30 (computed for τ = 20).
+  Margins: ${MODELS.map((m) => `${m} ${f1(D.margins[m])}`).join(", ")} cycles.</p>
+  <p><b>Data:</b> NASA C-MAPSS FD001. A. Saxena, K. Goebel, D. Simon, N. Eklund, “Damage propagation modeling for aircraft engine run-to-failure simulation,”
+  PHM 2008. doi:10.1109/PHM.2008.4711414. Training set from the ISE 518 course repository, test set and true RUL from data.nasa.gov.</p>`;
+}
+
+// ---------------------------------------------------------------
+// Controls, tabs and wiring
+// ---------------------------------------------------------------
+const TABS = [["fleet", "Fleet overview", renderFleet], ["engine", "Engine explorer", renderEngine], ["policy", "Maintenance policy", renderPolicy],
+              ["live", "Live monitor", () => renderLive(Infinity)], ["models", "Model comparison", renderModels], ["about", "About", renderAbout]];
+let active = "fleet";
+function renderControls() {
+  $("tauOut").textContent = state.tau; $("marginOut").textContent = f1(state.margin);
+  $("marginWrap").hidden = state.useVal; $("thrOut").textContent = f1(threshold()) + " cycles";
+  $("marginNote").textContent = "Validation margins: " + MODELS.map((m) => `${m} ${f1(D.margins[m])}`).join(", ");
+}
+function render() { renderControls(); stopStream(); TABS.find((t) => t[0] === active)[2](); }
+function show(id) {
+  active = id;
+  for (const [t] of TABS) { $("p-" + t).hidden = t !== id; $("tab-" + t).setAttribute("aria-selected", t === id); }
+  render();
+}
+$("tabs").innerHTML = TABS.map(([id, label]) => `<button role="tab" id="tab-${id}" aria-controls="p-${id}">${label}</button>`).join("");
+TABS.forEach(([id]) => $("tab-" + id).addEventListener("click", () => show(id)));
+$("model").innerHTML = MODELS.map((m) => `<option>${m}</option>`).join("");
+const unitOptions = E.map((e) => `<option value="${e.unit}">${e.unit}</option>`).join("");
+$("unit").innerHTML = unitOptions; $("unit").value = state.unit;
+$("sUnit").innerHTML = unitOptions; $("sUnit").value = state.sUnit;
+$("tau").value = state.tau;
+$("modelChips").innerHTML = MODELS.map((m) => `<label><input type="checkbox" value="${m}" ${state.shown.includes(m) ? "checked" : ""}><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(${MODEL_VAR[m]})"></i>${m}</label>`).join("");
+$("sensorChips").innerHTML = Object.keys(D.sensor_names).map((s) => `<label title="${D.sensor_names[s][1]}"><input type="checkbox" value="${s}" ${state.sensors.includes(s) ? "checked" : ""}>${s} ${D.sensor_names[s][0]}</label>`).join("");
+const checked = (id) => [...$(id).querySelectorAll("input:checked")].map((i) => i.value);
+$("model").addEventListener("change", (e) => { state.model = e.target.value; render(); });
+$("tau").addEventListener("input", (e) => { state.tau = +e.target.value; render(); });
+$("margin").addEventListener("input", (e) => { state.margin = +e.target.value; render(); });
+$("useVal").addEventListener("change", (e) => { state.useVal = e.target.checked; render(); });
+$("smooth").addEventListener("change", (e) => { state.smooth = e.target.checked; render(); });
+$("unit").addEventListener("change", (e) => { state.unit = +e.target.value; render(); });
+$("sUnit").addEventListener("change", (e) => { state.sUnit = +e.target.value; render(); });
+$("modelChips").addEventListener("change", () => { state.shown = checked("modelChips"); render(); });
+$("sensorChips").addEventListener("change", () => { state.sensors = checked("sensorChips"); render(); });
+$("startBtn").addEventListener("click", startStream);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);   // redraw charts in the new colors
+show("fleet");
+</script>
+</body>
+</html>
