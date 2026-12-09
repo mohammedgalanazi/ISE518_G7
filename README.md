@@ -70,6 +70,7 @@ Then use Kernel, Restart Kernel and Run All Cells. An internet connection is req
 | [`dashboard/`](dashboard/) | Optional Streamlit dashboard built on the same models |
 | [`docs/`](docs/) | Instructor guidelines, notebook plan and literature sources; also the static web dashboard served by GitHub Pages (`index.html`) |
 | [`requirements.txt`](requirements.txt) | Python dependencies for a local run |
+| [`AI_USE_LOG.md`](AI_USE_LOG.md) | Log of AI tool use by request: what was asked, how the output was checked, what was changed or rejected (source for notebook Section 6) |
 
 The slides, report and dashboard are companion material. The notebook is self-contained and does not depend on any of them.
 
