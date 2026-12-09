@@ -12,89 +12,177 @@
   browser from those predictions, with the same rules as the Streamlit app.
 -->
 <style>
+  /* Design tokens. Chart colors (--m1..3, status) are a validated colorblind-safe set; do not change them casually. */
   :root {
     color-scheme: light;
-    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink2: #666666;
-    --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+    --page: #f4f6fa; --surface: #ffffff; --surface2: #f7f9fc; --ink: #0f1728; --ink2: #5b6577;
+    --grid: #e6eaf0; --axis: #c5ccd8; --border: rgba(15,23,40,0.09);
     --m1: #257de0; --m2: #f47230; --m3: #00b894;            /* LSTM, Random Forest, Linear Regression */
     --good: #0aac23; --warn: #fbb315; --crit: #dc3c3d; --neutral: #9c9c9c;
     --good-text: #006c10; --crit-text: #b42324; --warn-bg: #fff6dd; --crit-bg: #fdeaea; --good-bg: #e7f6e9;
+    --accent: #1f6fd0; --accent2: #5b8def; --glow: rgba(37,125,224,0.14);
+    --shadow: 0 1px 2px rgba(15,23,40,0.04), 0 8px 24px -12px rgba(15,23,40,0.12);
+    --shadow-lg: 0 2px 4px rgba(15,23,40,0.05), 0 18px 40px -18px rgba(15,23,40,0.22);
+    --nav: rgba(255,255,255,0.78);
   }
   @media (prefers-color-scheme: dark) {
     :root {
       color-scheme: dark;
-      --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c;
-      --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+      --page: #080b12; --surface: #111622; --surface2: #161c2a; --ink: #eef1f7; --ink2: #98a2b5;
+      --grid: #232a3a; --axis: #3a4358; --border: rgba(255,255,255,0.08);
       --m1: #338ced; --m2: #e76624; --m3: #00a888;
       --neutral: #6f6f6f;
       --good-text: #53c556; --crit-text: #f08a8a; --warn-bg: #3a2f0c; --crit-bg: #3a1717; --good-bg: #12301a;
+      --accent: #4a9bf5; --accent2: #7aa7ff; --glow: rgba(51,140,237,0.20);
+      --shadow: 0 1px 0 rgba(255,255,255,0.03) inset, 0 10px 30px -16px rgba(0,0,0,0.7);
+      --shadow-lg: 0 1px 0 rgba(255,255,255,0.04) inset, 0 20px 50px -20px rgba(0,0,0,0.85);
+      --nav: rgba(10,13,20,0.72);
     }
   }
   * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
   body { margin: 0; background: var(--page); color: var(--ink);
-         font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 15px; line-height: 1.45; }
-  header { padding: 20px 24px 8px; max-width: 1280px; margin: 0 auto; }
-  h1 { font-size: 24px; margin: 0 0 4px; }
-  h2 { font-size: 18px; margin: 0 0 12px; }
-  h3 { font-size: 15px; margin: 0 0 8px; }
-  .sub { color: var(--ink2); margin: 0; }
-  main { max-width: 1280px; margin: 0 auto; padding: 0 24px 48px; }
-  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
-  .controls { display: flex; flex-wrap: wrap; gap: 20px 28px; align-items: flex-end; margin: 12px 0 16px; }
-  .controls label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ink2); }
+         font-family: "Inter", "SF Pro Text", system-ui, -apple-system, "Segoe UI", sans-serif;
+         font-size: 15px; line-height: 1.5; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  /* Soft colored light behind the hero */
+  body::before { content: ""; position: fixed; inset: 0 0 auto 0; height: 520px; z-index: -1; pointer-events: none;
+    background: radial-gradient(900px 380px at 12% -10%, var(--glow), transparent 70%),
+                radial-gradient(700px 320px at 92% -20%, rgba(0,184,148,0.10), transparent 70%); }
+
+  /* Top bar with the repository button */
+  .nav { position: sticky; top: 0; z-index: 20; background: var(--nav); border-bottom: 1px solid var(--border);
+         -webkit-backdrop-filter: saturate(160%) blur(14px); backdrop-filter: saturate(160%) blur(14px); }
+  .nav-in { max-width: 1280px; margin: 0 auto; padding: 10px 24px; display: flex; align-items: center; gap: 12px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; letter-spacing: -0.01em; color: var(--ink); text-decoration: none; }
+  .brand .logo { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; color: #fff;
+                 background: linear-gradient(135deg, #2b86ea, #1a56b0); box-shadow: 0 4px 12px -4px rgba(37,125,224,0.7); }
+  .brand small { font-weight: 500; color: var(--ink2); font-size: 13px; margin-left: 2px; }
+  .nav .spacer { flex: 1; }
+  .repo-btn { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 10px; font-weight: 600; font-size: 14px;
+              text-decoration: none; color: #fff; background: #0f1728; border: 1px solid rgba(255,255,255,0.12);
+              box-shadow: var(--shadow); transition: transform .15s ease, box-shadow .15s ease, background .15s ease; }
+  .repo-btn:hover { transform: translateY(-1px); box-shadow: var(--shadow-lg); background: #1b2740; }
+  .repo-btn svg { width: 18px; height: 18px; }
+  @media (prefers-color-scheme: dark) { .repo-btn { background: #eef1f7; color: #0f1728; } .repo-btn:hover { background: #ffffff; } }
+  @media (max-width: 560px) { .brand small { display: none; } }
+
+  header.hero { padding: 36px 24px 14px; max-width: 1280px; margin: 0 auto; }
+  .eyebrow { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+             color: var(--accent); background: var(--glow); padding: 5px 10px; border-radius: 999px; margin-bottom: 14px; }
+  .eyebrow::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 3px rgba(10,172,35,0.18); }
+  h1 { font-size: clamp(28px, 4vw, 40px); line-height: 1.1; letter-spacing: -0.03em; font-weight: 700; margin: 0 0 10px; }
+  h1 em { font-style: normal; background: linear-gradient(90deg, var(--accent), var(--m3)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  h2 { font-size: 19px; letter-spacing: -0.015em; margin: 0 0 14px; }
+  h3 { font-size: 14px; font-weight: 650; letter-spacing: -0.005em; margin: 0 0 10px; }
+  .sub { color: var(--ink2); margin: 0; max-width: 72ch; font-size: 16px; }
+  main { max-width: 1280px; margin: 0 auto; padding: 0 24px 40px; }
+
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 18px; box-shadow: var(--shadow); }
   [hidden] { display: none !important; }
+  .controls { display: flex; flex-wrap: wrap; gap: 18px 22px; align-items: flex-end; margin: 14px 0 18px; }
+  .controls.card { padding: 18px 20px; align-items: center; }
+  .controls label { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; font-weight: 500; color: var(--ink2); }
+  .controls label b { color: var(--ink); font-variant-numeric: tabular-nums; }
   .controls .chips label { flex-direction: row; color: var(--ink); font-size: 14px; }
   .grid2 > *, .grid3 > * { min-width: 0; }
-  .controls label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--ink); font-size: 14px; }
   select, input[type=range], button { font: inherit; }
-  select { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--axis); background: var(--surface); color: var(--ink); }
-  input[type=range] { width: 180px; accent-color: var(--m1); }
-  .threshold { margin-left: auto; text-align: right; }
-  .threshold .v { font-size: 26px; font-weight: 600; }
+  select { appearance: none; -webkit-appearance: none; padding: 8px 34px 8px 12px; border-radius: 10px; border: 1px solid var(--axis);
+           background: var(--surface2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%238a94a6' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 12px center;
+           color: var(--ink); font-weight: 550; cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+  select:hover { border-color: var(--accent); }
+  input[type=range] { width: 170px; accent-color: var(--m1); height: 20px; cursor: pointer; }
+
+  /* Checkboxes drawn as switches */
+  .controls label.check { flex-direction: row; align-items: center; gap: 10px; color: var(--ink); font-size: 14px; cursor: pointer; }
+  label.check input { appearance: none; -webkit-appearance: none; width: 36px; height: 20px; border-radius: 999px; background: var(--axis);
+                      position: relative; margin: 0; cursor: pointer; transition: background .18s; flex: none; }
+  label.check input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff;
+                             box-shadow: 0 1px 3px rgba(0,0,0,0.3); transition: transform .18s; }
+  label.check input:checked { background: var(--m1); }
+  label.check input:checked::after { transform: translateX(16px); }
+  .chips input[type=checkbox] { accent-color: var(--m1); width: 15px; height: 15px; }
+
+  .threshold { margin-left: auto; flex: 1 1 290px; max-width: 400px; text-align: right; padding: 10px 16px; border-radius: 12px; background: var(--surface2); border: 1px solid var(--border); }
+  .threshold .v { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
   .note { color: var(--ink2); font-size: 13px; }
-  .tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--axis); margin-bottom: 16px; }
-  .tabs button { background: none; border: none; border-bottom: 3px solid transparent; padding: 10px 14px; color: var(--ink2); cursor: pointer; }
-  .tabs button[aria-selected=true] { color: var(--ink); border-bottom-color: var(--m1); font-weight: 600; }
-  .tabs button:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--m1); outline-offset: 2px; }
-  .panel[hidden] { display: none; }
-  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
-  .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; }
-  .kpi .k { color: var(--ink2); font-size: 13px; }
-  .kpi .v { font-size: 28px; font-weight: 600; }
-  .grid2 { display: grid; grid-template-columns: 3fr 2fr; gap: 16px; }
+
+  /* Tabs as a segmented control */
+  .tabs { display: flex; gap: 4px; padding: 5px; margin-bottom: 20px; background: var(--surface); border: 1px solid var(--border);
+          border-radius: 14px; box-shadow: var(--shadow); overflow-x: auto; scrollbar-width: none; width: fit-content; max-width: 100%; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs button { background: none; border: none; border-radius: 10px; padding: 8px 16px; color: var(--ink2); font-weight: 550; font-size: 14px;
+                 cursor: pointer; white-space: nowrap; transition: color .15s, background .15s; }
+  .tabs button:hover { color: var(--ink); background: var(--surface2); }
+  .tabs button[aria-selected=true] { color: #fff; background: linear-gradient(135deg, #2b86ea, #1c62c4); box-shadow: 0 6px 14px -6px rgba(37,125,224,0.8); }
+  .tabs button:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .panel { animation: rise .28s ease both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .panel { animation: none; } * { transition: none !important; } }
+
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; margin-bottom: 18px; }
+  .kpi { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px 18px; box-shadow: var(--shadow);
+         transition: transform .15s ease, box-shadow .15s ease; overflow: hidden; }
+  .kpi:hover { transform: translateY(-2px); box-shadow: var(--shadow-lg); }
+  .kpi .k { color: var(--ink2); font-size: 12.5px; font-weight: 550; display: flex; align-items: center; gap: 7px; }
+  .kpi .k::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--tone, var(--m1)); flex: none; }
+  .kpi .v { font-size: 32px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.2; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .kpi.crit { --tone: var(--crit); } .kpi.warn { --tone: var(--warn); } .kpi.good { --tone: var(--good); } .kpi.mute { --tone: var(--neutral); }
+  .grid2 { display: grid; grid-template-columns: 4fr 3fr; gap: 18px; }
   .grid2.even { grid-template-columns: 1fr 1fr; }
-  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-  @media (max-width: 900px) { .grid2, .grid2.even, .grid3 { grid-template-columns: 1fr; } .threshold { margin-left: 0; text-align: left; } }
-  .stack { display: flex; flex-direction: column; gap: 16px; }
-  .tablewrap { overflow: auto; max-height: 460px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  @media (max-width: 900px) { .grid2, .grid2.even, .grid3 { grid-template-columns: 1fr; } .threshold { margin-left: 0; text-align: left; max-width: none; } }
+  .stack { display: flex; flex-direction: column; gap: 18px; }
+  .tablewrap { overflow: auto; max-height: 460px; border-radius: 10px; }
   table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
-  th, td { padding: 6px 10px; text-align: right; border-bottom: 1px solid var(--grid); white-space: nowrap; }
-  th { color: var(--ink2); font-weight: 600; position: sticky; top: 0; background: var(--surface); }
+  th, td { padding: 8px 9px; text-align: right; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+  th { color: var(--ink2); font-weight: 600; font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; position: sticky; top: 0; background: var(--surface); z-index: 1; }
+  tbody tr { transition: background .12s; }
+  tbody tr:hover { background: var(--surface2); }
+  tbody tr:last-child td { border-bottom: none; }
   th:first-child, td:first-child, td.l, th.l { text-align: left; }
-  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  td:first-child { font-weight: 600; }
+  .pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 650; letter-spacing: 0.03em; }
   .pill.REMOVE, .pill.late, .pill.missed { background: var(--crit-bg); color: var(--crit-text); }
   .pill.WATCH { background: var(--warn-bg); color: var(--ink); }
   .pill.OK, .pill.timely { background: var(--good-bg); color: var(--good-text); }
   .pill.notdue { background: var(--grid); color: var(--ink2); }
-  .banner { border-radius: 10px; padding: 10px 14px; font-weight: 600; margin-bottom: 12px; }
-  .banner.ok { background: var(--good-bg); color: var(--good-text); }
-  .banner.alert { background: var(--crit-bg); color: var(--crit-text); }
-  .btn { padding: 7px 14px; border-radius: 8px; border: 1px solid var(--m1); background: var(--m1); color: #fff; cursor: pointer; }
-  .btn.ghost { background: none; color: var(--ink); border-color: var(--axis); }
-  pre { background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 10px; overflow: auto; font-size: 13px; margin: 0; }
+  .banner { border-radius: 12px; padding: 12px 16px; font-weight: 600; margin-bottom: 14px; border: 1px solid transparent; }
+  .banner.ok { background: var(--good-bg); color: var(--good-text); border-color: rgba(10,172,35,0.25); }
+  .banner.alert { background: var(--crit-bg); color: var(--crit-text); border-color: rgba(220,60,61,0.35); }
+  .btn { padding: 9px 18px; border-radius: 10px; border: none; color: #fff; font-weight: 600; cursor: pointer;
+         background: linear-gradient(135deg, #2b86ea, #1c62c4); box-shadow: 0 6px 14px -6px rgba(37,125,224,0.8); transition: transform .15s, filter .15s; }
+  .btn:hover { transform: translateY(-1px); filter: brightness(1.06); }
+  .btn.ghost { background: var(--surface2); color: var(--ink); border: 1px solid var(--axis); box-shadow: none; }
+  pre { background: var(--surface2); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; overflow: auto; font-size: 12.5px; margin: 0;
+        font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
   .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--ink2); margin-bottom: 4px; }
-  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0; }
-  .chips label { font-size: 14px; display: flex; align-items: center; gap: 6px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 14px; }
+  .chips label { font-size: 13.5px; display: flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px; background: var(--surface);
+                 border: 1px solid var(--border); cursor: pointer; transition: border-color .15s; }
+  .chips label:hover { border-color: var(--accent); }
+  .chips label:has(input:checked) { border-color: var(--m1); background: var(--glow); }
+  details.card summary { cursor: pointer; font-weight: 600; }
   .about p, .about li { max-width: 80ch; }
-  a { color: var(--m1); }
+  a { color: var(--accent); }
   .chart { width: 100%; }
+  footer { max-width: 1280px; margin: 0 auto; padding: 22px 24px 44px; border-top: 1px solid var(--border); color: var(--ink2); font-size: 13px;
+           display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; }
 </style>
 </head>
 <body>
-<header>
-  <h1>Engine RUL Dashboard</h1>
-  <p class="sub">ISE 518, KFUPM, Fall 2026, Group 7. Remaining useful life (RUL) of the 100 NASA C-MAPSS FD001 test engines, predicted by the project models.</p>
+<!-- Top bar: brand on the left, link to the GitHub repository on the right -->
+<nav class="nav" aria-label="Site">
+  <div class="nav-in">
+    <a class="brand" href="./"><span class="logo"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M12 9.8C12 6 10 3.5 7.5 3M14 13c3.3 1.9 6.4 1.4 8-.6M10 13.2c-3.3 1.9-4.4 4.8-3.6 7.2"/></svg></span>Engine RUL <small>ISE 518, Group 7</small></a>
+    <span class="spacer"></span>
+    <a class="repo-btn" href="https://github.com/mohammedgalanazi/ISE518_G7" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.42 7.42 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg><span>View repository</span></a>
+  </div>
+</nav>
+<header class="hero">
+  <span class="eyebrow">Predictive maintenance, NASA C-MAPSS FD001</span>
+  <h1>Engine <em>remaining useful life</em> dashboard</h1>
+  <p class="sub">Predicted remaining useful life (RUL) of 100 turbofan test engines, the maintenance alarm rule built on it, and a side by side comparison of the LSTM, Random Forest and Linear Regression models. ISE 518, KFUPM, Fall 2026, Group 7.</p>
 </header>
 <main>
   <!-- Decision settings shared by every tab (same controls as the Streamlit sidebar) -->
@@ -103,7 +191,7 @@
       <select id="model"></select></label>
     <label><span>Planning lead time τ: <b id="tauOut"></b> cycles</span>
       <input type="range" id="tau" min="5" max="50" step="1"></label>
-    <label class="check"><input type="checkbox" id="useVal" checked> Safety margin from validation errors</label>
+    <label class="check"><input type="checkbox" id="useVal" checked> Margin from validation errors</label>
     <label id="marginWrap" hidden><span>Safety margin m: <b id="marginOut"></b> cycles</span>
       <input type="range" id="margin" min="0" max="50" step="0.5" value="10"></label>
     <label class="check"><input type="checkbox" id="smooth" checked> 3-cycle moving median</label>
@@ -181,6 +269,10 @@
     <div class="card" id="about"></div>
   </section>
 </main>
+<footer>
+  <span>ISE 518, Data Analytics for Reliability and Maintenance, KFUPM. Group 7: Mohammed Alanazi and Fahad Rajhi.</span>
+  <span>Data: NASA C-MAPSS (Saxena et al., 2008). <a href="https://github.com/mohammedgalanazi/ISE518_G7" target="_blank" rel="noopener">Source code on GitHub</a></span>
+</footer>
 
 <script src="vendor/plotly-basic.min.js"></script>
 <script src="dashboard_data.js"></script>
@@ -244,8 +336,8 @@ function layout(extra) {
   const ink2 = css("--ink2"), grid = css("--grid"), axis = css("--axis");
   const ax = { gridcolor: grid, linecolor: axis, zerolinecolor: axis, tickfont: { color: ink2, size: 12 },
                title: { font: { color: ink2, size: 12 } }, automargin: true };
-  const base = { paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)", font: { family: "system-ui, sans-serif", color: css("--ink") },
-                 margin: { l: 48, r: 16, t: 8, b: 40 }, hoverlabel: { font: { family: "system-ui, sans-serif" } },
+  const base = { paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)", font: { family: "Inter, system-ui, sans-serif", color: css("--ink") },
+                 margin: { l: 48, r: 16, t: 8, b: 40 }, barcornerradius: 3, hoverlabel: { font: { family: "system-ui, sans-serif" } },
                  legend: { orientation: "h", y: 1.12, x: 0, font: { color: ink2, size: 12 } }, showlegend: false,
                  xaxis: JSON.parse(JSON.stringify(ax)), yaxis: JSON.parse(JSON.stringify(ax)) };
   for (const k in extra) base[k] = (k === "xaxis" || k === "yaxis") ? Object.assign(base[k], extra[k]) : extra[k];
@@ -261,7 +353,7 @@ function table(head, rows, leftCols) {
   return `<table><thead><tr>${head.map((h, j) => cell("th", h, j)).join("")}</tr></thead><tbody>` +
          rows.map((r) => `<tr>${r.map((v, j) => cell("td", v, j)).join("")}</tr>`).join("") + "</tbody></table>";
 }
-const kpi = (k, v) => `<div class="kpi"><div class="k">${k}</div><div class="v">${v}</div></div>`;
+const kpi = (k, v, tone) => `<div class="kpi ${tone || ""}"><div class="k">${k}</div><div class="v">${v}</div></div>`;
 const pill = (s) => `<span class="pill ${s.replace(/ /g, "").replace("notyetdue", "notdue")}">${s}</span>`;
 
 // ---------------------------------------------------------------
@@ -273,8 +365,8 @@ function renderFleet() {
     return { unit: e.unit, n: e.n, p, rul: e.rul_end, status: p <= thr ? "REMOVE" : p <= thr + 30 ? "WATCH" : "OK" }; })
     .sort((a, b) => a.p - b.p);
   const count = (s) => rows.filter((r) => r.status === s).length;
-  $("fleetKpis").innerHTML = kpi("Engines monitored", rows.length) + kpi("Remove now", count("REMOVE")) +
-    kpi("Watch list", count("WATCH")) + kpi(`${m} test RMSE`, metrics(m).RMSE.toFixed(2) + " cycles");
+  $("fleetKpis").innerHTML = kpi("Engines monitored", rows.length) + kpi("Remove now", count("REMOVE"), "crit") +
+    kpi("Watch list", count("WATCH"), "warn") + kpi(`${m} test RMSE`, metrics(m).RMSE.toFixed(2) + " cycles");
   $("fleetTitle").textContent = `Predicted RUL per engine (${m}), sorted`;
   const col = { REMOVE: css("--crit"), WATCH: css("--warn"), OK: css("--good") };
   draw("fleetChart", [{ type: "bar", x: rows.map((r, i) => i), y: rows.map((r) => r.p), marker: { color: rows.map((r) => col[r.status]) },
@@ -315,8 +407,8 @@ function renderEngine() {
 // ---------------------------------------------------------------
 function renderPolicy() {
   const m = state.model, thr = threshold(), res = simulate(m, thr, state.tau, state.smooth), s = summarize(res);
-  $("polKpis").innerHTML = kpi("Timely", s.timely) + kpi("Late (alarm with less than τ left)", s.late) + kpi("Missed (no alarm, inside τ)", s.missed) +
-    kpi("Not yet due", s.notdue) + kpi("Life given up per removal", isNaN(s.life) ? "n/a" : f1(s.life) + " cycles");
+  $("polKpis").innerHTML = kpi("Timely", s.timely, "good") + kpi("Late (alarm with less than τ left)", s.late, "crit") + kpi("Missed (no alarm, inside τ)", s.missed, "crit") +
+    kpi("Not yet due", s.notdue, "mute") + kpi("Life given up per removal", isNaN(s.life) ? "n/a" : f1(s.life) + " cycles");
   $("polAll").innerHTML = table(["model", "margin m", "timely", "late + missed", "life given up"], MODELS.map((mm) => {
     const r = summarize(simulate(mm, state.tau + marginOf(mm), state.tau, state.smooth));
     return [mm, f1(marginOf(mm)), r.timely, r.late + r.missed, f1(r.life)]; }));
