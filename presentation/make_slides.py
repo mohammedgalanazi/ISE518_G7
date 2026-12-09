@@ -188,7 +188,7 @@ table(s, Inches(0.5), Inches(1.3), Inches(12.3), [
 callout(s, Inches(0.5), Inches(4.95), Inches(12.3), Inches(0.8),
         "One link, one click: opens in Google Colab, loads the data from public URLs, Runtime → Run all")
 bullets(s, Inches(0.5), Inches(5.95), Inches(12.3), Inches(1.1), [
-    f"Repository: {REPO_URL} (notebook, setup, slides, report, dashboard, AI use log)",
+    f"Repository: {REPO_URL} (notebook, setup, slides, report, dashboard)",
     "Fixed seeds and deterministic TensorFlow ops: the run is reproducible",
 ], size=17)
 

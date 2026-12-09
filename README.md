@@ -69,7 +69,6 @@ Then use Kernel, Restart Kernel and Run All Cells. An internet connection is req
 | [`report/`](report/) | Written report (PDF, Word, LaTeX source and figures) and the earlier Assignment 2 report |
 | [`dashboard/`](dashboard/) | Optional Streamlit dashboard built on the same models |
 | [`docs/`](docs/) | Instructor guidelines, notebook plan and literature sources |
-| [`AI_USE_LOG.md`](AI_USE_LOG.md) | Dated log of AI tool use, the source for notebook Section 6 |
 | [`requirements.txt`](requirements.txt) | Python dependencies for a local run |
 
 The slides, report and dashboard are companion material. The notebook is self-contained and does not depend on any of them.

@@ -85,7 +85,7 @@ Guideline steps 10 and 11 (engineering part). Link back to the P-F interval and 
 
 ## 6. AI Use and Reflection
 Guideline step 11 (AI part) and example Step 7.
-- Built from AI_USE_LOG.md. For each significant AI contribution: what the tool produced, how the team verified it, and what was modified or rejected. Examples of verification: recomputing statistics, checking citations against the publisher or Crossref, running code and inspecting outputs, comparing with lecture material.
+- Built from the team's dated log of AI tool use. For each significant AI contribution: what the tool produced, how the team verified it, and what was modified or rejected. Examples of verification: recomputing statistics, checking citations against the publisher or Crossref, running code and inspecting outputs, comparing with lecture material.
 - Be specific and honest. Do not just state that AI was used.
 
 ## Final checklist before submission
