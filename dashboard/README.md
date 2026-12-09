@@ -5,6 +5,8 @@ An interactive web dashboard built on the models of the course notebook
 settings, so its test results match the notebook (LSTM RMSE 13.86, Random Forest 13.58, Linear
 Regression 16.13 on the official FD001 test set).
 
+![Fleet overview tab: predicted RUL per test engine with REMOVE, WATCH and OK status](screenshots/fleet.png)
+
 ## Run
 
 From the repository root, after `pip install -r requirements.txt`:
@@ -33,7 +35,20 @@ To retrain from the command line: `python dashboard/pipeline.py`.
 The sidebar sets the decision model, the lead time tau, the safety margin (from validation errors or
 manual) and the optional 3-cycle moving median; every tab updates with these settings.
 
+## Screenshots
+
+Taken from the running app (LSTM as the decision model, lead time of 20 cycles, validation-based safety margin).
+
+| Tab | Screenshot |
+|---|---|
+| Fleet overview | ![Fleet overview](screenshots/fleet.png) |
+| Engine explorer | ![Engine explorer](screenshots/engine.png) |
+| Maintenance policy | ![Maintenance policy](screenshots/maintenance.png) |
+| Live monitor | ![Live monitor](screenshots/live.png) |
+| Model comparison | ![Model comparison](screenshots/model.png) |
+
 ## Files
+- `screenshots/`: the images shown above.
 
 - `pipeline.py`: data loading, preprocessing, training, prediction and the maintenance-policy simulation.
 - `app.py`: the Streamlit interface.

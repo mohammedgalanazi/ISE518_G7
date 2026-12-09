@@ -73,6 +73,12 @@ Then use Kernel, Restart Kernel and Run All Cells. An internet connection is req
 
 The slides, report and dashboard are companion material. The notebook is self-contained and does not depend on any of them.
 
+## Dashboard
+
+The optional Streamlit dashboard reuses the notebook's data, preprocessing and models. The fleet overview below shows the predicted RUL of the 100 test engines against the alarm threshold. More screenshots and the run instructions are in [`dashboard/`](dashboard/).
+
+![Dashboard fleet overview: predicted RUL per test engine with REMOVE, WATCH and OK status](dashboard/screenshots/fleet.png)
+
 ## Data citation
 
 A. Saxena, K. Goebel, D. Simon, N. Eklund, "Damage propagation modeling for aircraft engine run-to-failure simulation," Proc. 1st Int. Conf. Prognostics and Health Management (PHM08), Denver, CO, 2008. doi:10.1109/PHM.2008.4711414
