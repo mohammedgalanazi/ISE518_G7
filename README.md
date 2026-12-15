@@ -6,11 +6,11 @@ Course project for **ISE 518: Data Analytics for Reliability and Maintenance**, 
 
 **Group 7:** Mohammed Alanazi (G202613400) and Fahad Rajhi (G202613320)
 
-The project predicts the Remaining Useful Life (RUL) of turbofan engines from multivariate sensor time series on the NASA C-MAPSS FD001 benchmark. An LSTM network (TensorFlow/Keras) is compared with Random Forest and Linear Regression baselines on MAE, RMSE, R², the asymmetric PHM08 score and computational cost, and the predictions drive a maintenance rule: schedule removal when the predicted RUL drops to the planning lead time plus a safety margin.
+The project predicts the Remaining Useful Life (RUL) of turbofan engines from multivariate sensor time series on the NASA C-MAPSS FD001 benchmark. We compare an LSTM network (TensorFlow/Keras) with Random Forest and Linear Regression baselines on MAE, RMSE, R², the asymmetric PHM08 score and computational cost, and the predictions drive a maintenance rule: schedule removal when the predicted RUL drops to the planning lead time plus a safety margin.
 
 ## The deliverable: one notebook
 
-**[`notebook/ISE518_G7_RUL_Prediction.ipynb`](notebook/ISE518_G7_RUL_Prediction.ipynb)** is the complete project. It contains the problem statement, data exploration, modeling, results, engineering recommendations, references and the AI-use reflection, and is saved with all outputs so it can be read without running it.
+**[`notebook/ISE518_G7_RUL_Prediction.ipynb`](notebook/ISE518_G7_RUL_Prediction.ipynb)** is the complete project. We wrote it as the single deliverable, and it contains the problem statement, data exploration, modeling, results, engineering recommendations, references and the AI-use reflection. It is saved with all outputs so it can be read without running it.
 
 ### Run it in Google Colab (no setup)
 
@@ -26,7 +26,7 @@ That is all. Nothing has to be installed, downloaded, uploaded or mounted, and n
 - A full run takes roughly 10 to 20 minutes on a standard CPU runtime (about 8 minutes on a 20-core workstation). A GPU is not needed; the notebook trains on the CPU on purpose, for reproducibility.
 - `FAST_MODE = True` in the setup cell is the submitted configuration. Setting it to `False` runs a larger experiment grid and takes longer.
 
-Random seeds are fixed and TensorFlow runs with deterministic operations. Small numerical differences from the saved outputs are still possible on other hardware or library versions; the conclusions do not depend on them.
+We fixed the random seeds and ran TensorFlow with deterministic operations. Small numerical differences from the saved outputs are still possible on other hardware or library versions; the conclusions do not depend on them.
 
 ### Run it locally (optional)
 
@@ -70,7 +70,7 @@ Then use Kernel, Restart Kernel and Run All Cells. An internet connection is req
 | [`dashboard/`](dashboard/) | Optional Streamlit dashboard built on the same models |
 | [`docs/`](docs/) | Instructor guidelines, notebook plan and literature sources; also the static web dashboard served by GitHub Pages (`index.html`) |
 | [`requirements.txt`](requirements.txt) | Python dependencies for a local run |
-| [`AI_USE_LOG.md`](AI_USE_LOG.md) | Log of AI tool use by request: what was asked, how the output was checked, what was changed or rejected (source for notebook Section 6) |
+| [`AI_USE_LOG.md`](AI_USE_LOG.md) | Log of AI tool use by request: each task AI supported, what it returned, how it was checked, and what was changed or rejected (source for notebook Section 6) |
 
 The slides, report and dashboard are companion material. The notebook is self-contained and does not depend on any of them.
 
